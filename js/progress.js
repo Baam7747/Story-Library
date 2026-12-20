@@ -1,0 +1,295 @@
+'use strict';
+/* =========================================================
+   STEP 5: relationships, stats and playthrough settings
+   - relationship = number + short blurb per character, level prompts, change log
+   - narrator awards stat growth, skills and items (the player never spends points)
+   - every change is capped at ±5 and recorded on the message (msg.d) so it can be undone
+   ========================================================= */
+const CAP = 5;
+const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+
+/* ---------- relationships ---------- */
+function relScale() { const r = P.story.relDefault || {}; return { min: r.min ?? 0, max: r.max ?? 100, start: r.start ?? 20, levels: r.levels || [] }; }
+function relOf(c) {
+  P.p.rels = P.p.rels || {};
+  let r = P.p.rels[c.id];
+  if (!r || typeof r !== 'object') r = P.p.rels[c.id] = { value: c.rel ?? relScale().start, blurb: c.relBlurb || '', log: [] };
+  if (!Array.isArray(r.log)) r.log = [];
+  return r;
+}
+function levelFor(levels, v) {
+  return [...(levels || [])].filter((l) => l && (l.name || l.prompt)).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).find((l) => v >= (l.at ?? 0)) || null;
+}
+function relText(c, full) {
+  const r = relOf(c), sc = relScale(), lv = levelFor(sc.levels, r.value);
+  let t = `${r.value}/${sc.max}${lv?.name ? ' (' + lv.name + ')' : ''}${r.blurb ? ' — ' + r.blurb : ''}`;
+  if (full && lv?.prompt) t += `\n  At this level: ${lv.prompt}`;
+  if (full && r.log.length) t += `\n  Recent shifts: ${r.log.slice(-3).map((x) => `${x.delta > 0 ? '+' : ''}${x.delta} ${x.why || ''}`.trim()).join(' / ')}`;
+  return t;
+}
+
+/* ---------- sheets ---------- */
+function initSheet(src) {
+  const s = clone(src || newSheet());
+  s.stats = s.stats || {}; s.skills = s.skills || []; s.items = s.items || []; s.custom = s.custom || [];
+  for (const d of P.story.statDefs) if (!s.stats[d.id]) s.stats[d.id] = { base: d.start ?? 0, mod: 0 };
+  if (hasMoney() && s.money == null) s.money = Number(P.story.currency.start) || 0;
+  return s;
+}
+function sheetFor(who) {
+  P.p.sheets = P.p.sheets || {};
+  if (!P.p.sheets[who]) {
+    const src = who === 'player' ? persona()?.sheet : P.story.cast.find((c) => c.id === who)?.sheet;
+    P.p.sheets[who] = initSheet(src);
+  }
+  return P.p.sheets[who];
+}
+const sheetHas = (s) => s && (Object.keys(s.stats || {}).length || s.skills?.length || s.items?.length || s.custom?.length || (hasMoney() && s.money != null));
+/* money: a story turns it on by naming a currency */
+function hasMoney(story) { const c = (story || P.story)?.currency; return !!(c && (String(c.symbol || '').trim() || String(c.name || '').trim())); }
+/* coins: currency.denoms [{sym, name, per}] (per = how many make one main unit), e.g. G 1, s 100, c 10000 */
+const denomsOf = (story) => (Array.isArray((story || P.story)?.currency?.denoms) ? (story || P.story).currency.denoms : []).filter((d) => d && d.sym && Number(d.per) > 0).sort((a, b) => a.per - b.per);
+const moneyScale = (story) => Math.max(100, ...denomsOf(story).map((d) => Number(d.per)));
+const roundMoney = (v, story) => { const k = moneyScale(story); return Math.round((Number(v) || 0) * k) / k; };
+function fmtMoney(n, story) {
+  const ds = denomsOf(story);
+  if (ds.length > 1) {   // shown as decimal gold, e.g. 0.9688 G (copper is the 4th decimal)
+    const k = moneyScale(story), v = Math.round((Number(n) || 0) * k) / k;
+    return `${v.toLocaleString('en-US', { maximumFractionDigits: Math.round(Math.log10(k)) })} ${ds[0].sym}`;
+  }
+  const c = (story || P.story).currency || {}; const v = Math.round((Number(n) || 0) * 100) / 100;
+  const t = v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return c.symbol ? `${t} ${c.symbol}` : `${t} ${c.name}`;
+}
+const maxOf = (d) => (d.max === null || d.max === '' ? Infinity : (d.max ?? 100));
+function poolCur(s, d) { const x = s.stats[d.id] || {}, m = statEff(s, d); return x.cur == null ? m : clamp(Number(x.cur) || 0, 0, m); }
+const statShow = (s, d) => (d.pool ? `${poolCur(s, d)}/${statEff(s, d)}` : String(statEff(s, d)));
+function statEff(s, d) { const x = s.stats[d.id] || {}; return (Number(x.base ?? d.start ?? 0) || 0) + (Number(x.mod) || 0); }
+function sheetText(s) {
+  if (!sheetHas(s)) return '';
+  const defs = P.story.statDefs;
+  return [defs.length && 'Stats: ' + defs.map((d) => { const x = s.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(s, d)); return `${d.name} ${statShow(s, d)}${d.unit ? ' ' + d.unit : ''}${x.mod ? ` (base ${x.base}, ${x.mod > 0 ? '+' : ''}${x.mod})` : ''}${lv?.name ? ' [' + lv.name + ']' : ''}`; }).join(', '),
+    s.skills.length && 'Skills: ' + s.skills.map((k) => `${k.name}${k.desc ? ' (' + k.desc + ')' : ''}`).join('; '),
+    hasMoney() && s.money != null && 'Money: ' + fmtMoney(s.money),
+    s.items.length && 'Items: ' + s.items.map((k) => `${k.name}${(k.qty ?? 1) !== 1 ? ' ×' + k.qty : ''}${k.desc ? ' (' + k.desc + ')' : ''}`).join('; '),
+    ...s.custom.filter((x) => x.text).map((x) => `${x.title || 'Notes'}: ${x.text}`)].filter(Boolean).join('\n');
+}
+function statLevelPrompts(s) {
+  return P.story.statDefs.map((d) => { const lv = levelFor(d.levels, statEff(s, d)); return lv?.prompt ? `${d.name} (${lv.name || 'level'}): ${lv.prompt}` : ''; }).filter(Boolean).join('\n');
+}
+
+/* ---------- what the narrator is told about changes ---------- */
+function changeFormat() {
+  const defs = P.story.statDefs;
+  return `Also add these to the STATUS JSON when, and only when, something changed this scene:
+"rel":[{"id":"character_id","delta":2,"blurb":"one emoji + a bond label of 14 characters or less, e.g. 🙂 Light liking (see House style)","why":"what caused it"}] for a real shift in how a character feels about the player. delta is a whole number from -${CAP} to +${CAP}; most scenes move nobody, or one person by 1-2.
+${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","delta":1,"why":"what earned it"}] when the player has earned growth through the story (training, a hard fight, real practice). You award growth; the player never spends points. Stat ids: ${defs.map((d) => `${d.id} (${d.name}, ${maxOf(d) === Infinity ? 'no cap' : d.min + '-' + d.max}${stepOf(d) !== CAP ? ', change up to ±' + stepOf(d) + ' per scene' : ''}${d.pool ? ', has a current value: delta changes the maximum' : ''})`).join(', ')}.${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join('/')}, spending or restoring the current amount (a spell's mana cost, a wound, rest, a potion) uses "cur" instead of delta: {"who":"player","stat":"${defs.find((d) => d.pool).id}","cur":-25,"why":"cast Ember Orb"}; it can't go below 0 or above the maximum.` : ''} who can also be a character id. delta from -${CAP} to +${CAP} unless a stat says otherwise, usually small.\n` : ''}"skills":[{"who":"player","op":"add","name":"…","desc":"…"}] when the player truly learns or masters a new skill or technique (op: add, update or remove).
+"items":[{"who":"player","op":"add","name":"…","desc":"…","qty":1}] when the player gains, uses up or loses an item (op: add, remove or update).
+${hasMoney() ? `"money":[{"who":"player","delta":-0.5,"why":"what it was for"}] whenever money actually changes hands: buying, paying, earning, a reward, a fine, a gift. ${denomsOf().length > 1 ? `delta is negative when spending; add "unit" with one of ${denomsOf().map((d) => `"${d.sym}" (${d.name || d.sym}, ${d.per === 1 ? 'the main coin' : d.per + ' to one ' + denomsOf().find((x) => x.per === 1)?.sym})`).join(', ')}, e.g. {"who":"player","delta":-12,"unit":"${denomsOf()[denomsOf().length - 1].sym}","why":"a meal"}` : `delta is in ${P.story.currency.name || P.story.currency.symbol} (${P.story.currency.symbol || ''}), may have up to 2 decimals, and is negative when spending`}. Keep prices consistent with the world${P.story.currency.note ? ` (${P.story.currency.note})` : ''}. The player can't spend money they don't have: if the sheet shows too little, the purchase doesn't happen.
+` : ''}Let each character's relationship value, level and the player's sheet shape how people act toward the player and what the player can plausibly do.`;
+}
+
+/* ---------- applying and undoing changes ---------- */
+function clampDelta(v, cap = CAP) { const n = Math.round(Number(v) || 0); return Math.max(-cap, Math.min(cap, n)); }
+const stepOf = (def) => Math.max(1, Number(def?.step) || CAP);
+function whoKey(w) { if (!w || /^(player|you|me)$/i.test(w) || (persona() && String(w).toLowerCase() === persona().name.toLowerCase())) return 'player'; return findChar(w)?.id || null; }
+function applyChanges(x, at) {
+  const d = {};
+  const push = (k, v) => (d[k] = d[k] || []).push(v);
+  const sc = relScale();
+  for (const r of arr(x.rel || x.relationships)) {
+    const c = findChar(r.id || r.name); if (!c) continue;
+    const R = relOf(c), before = R.value, prevBlurb = R.blurb;
+    R.value = clamp(before + clampDelta(r.delta), sc.min, sc.max);
+    if (r.blurb) R.blurb = String(r.blurb).slice(0, 160);
+    const delta = R.value - before;
+    if (!delta && R.blurb === prevBlurb) continue;
+    const why = String(r.why || r.note || '').slice(0, 140);
+    R.log.push({ at, delta, why }); R.log = R.log.slice(-30);
+    push('rel', { id: c.id, delta, blurb: R.blurb, prevBlurb, why });
+  }
+  for (const s of arr(x.stats)) {
+    const who = whoKey(s.who); if (!who) continue;
+    const def = P.story.statDefs.find((dd) => dd.id === s.stat || dd.name.toLowerCase() === String(s.stat || '').toLowerCase()); if (!def) continue;
+    const sh = sheetFor(who), st = sh.stats[def.id] = sh.stats[def.id] || { base: def.start ?? 0, mod: 0 };
+    if (def.pool && s.cur != null && s.delta == null) {
+      const before = poolCur(sh, def); st.cur = clamp(before + Math.round(Number(s.cur) || 0), 0, statEff(sh, def));
+      const delta = st.cur - before; if (delta) push('stats', { who, stat: def.id, field: 'cur', delta, why: String(s.why || '').slice(0, 140) });
+      continue;
+    }
+    const field = s.mod != null && s.delta == null ? 'mod' : 'base';
+    const before = Number(st[field]) || 0;
+    st[field] = field === 'base' ? clamp(before + clampDelta(s.delta, stepOf(def)), def.min ?? 0, maxOf(def)) : before + clampDelta(s.mod, stepOf(def));
+    const delta = st[field] - before; if (!delta) continue;
+    if (def.pool && st.cur != null && delta > 0) st.cur = Number(st.cur) + delta;
+    push('stats', { who, stat: def.id, field, delta, why: String(s.why || '').slice(0, 140) });
+  }
+  for (const [kind, list] of [['skills', x.skills], ['items', x.items]]) {
+    for (const k of arr(list)) {
+      const who = whoKey(k.who); const name = String(k.name || '').trim(); if (!who || !name) continue;
+      const sh = sheetFor(who), L = sh[kind];
+      const i = L.findIndex((e) => e.name.toLowerCase() === name.toLowerCase());
+      const prev = i >= 0 ? clone(L[i]) : null;
+      const op = String(k.op || 'add').toLowerCase();
+      if (op === 'remove') {
+        if (i < 0) continue;
+        if (kind === 'items' && (L[i].qty ?? 1) > 1 && k.qty && k.qty < L[i].qty) L[i].qty -= k.qty; else L.splice(i, 1);
+      } else if (i >= 0) {
+        if (k.desc) L[i].desc = String(k.desc);
+        if (kind === 'items') L[i].qty = op === 'add' ? (L[i].qty ?? 1) + (Number(k.qty) || 1) : (Number(k.qty) || L[i].qty);
+      } else {
+        L.push(kind === 'items' ? { name, desc: String(k.desc || ''), qty: Number(k.qty) || 1 } : { name, desc: String(k.desc || '') });
+      }
+      push(kind, { who, op, name, prev });
+    }
+  }
+  if (hasMoney()) {
+    for (const m of arr(x.money)) {
+      const who = whoKey(m.who || 'player'); if (!who) continue;
+      const un = m.unit ? denomsOf().find((d) => [d.sym, d.name].some((x) => x && String(x).toLowerCase() === String(m.unit).toLowerCase().replace(/s$/, '') || x && String(x).toLowerCase() === String(m.unit).toLowerCase())) : null;
+      const delta = roundMoney((Number(m.delta) || 0) / (un ? Number(un.per) : 1)); if (!delta) continue;
+      const sh = sheetFor(who); const before = Number(sh.money) || 0;
+      if (before + delta < -1e-6) continue; // can't spend money they don't have
+      sh.money = roundMoney(before + delta);
+      const real = roundMoney(sh.money - before); if (!real) continue;
+      push('money', { who, delta: real, why: String(m.why || '').slice(0, 140) });
+    }
+  }
+  return Object.keys(d).length ? d : null;
+}
+/* reverses a message's changes (used by edit/delete/regenerate in step 6) */
+function undoChanges(d) {
+  if (!d) return;
+  for (const r of arr(d.rel).slice().reverse()) {
+    const c = P.story.cast.find((x) => x.id === r.id); if (!c) continue;
+    const R = relOf(c); R.value -= r.delta; R.blurb = r.prevBlurb ?? R.blurb;
+    const k = R.log.map((x) => x.why).lastIndexOf(r.why); if (k >= 0) R.log.splice(k, 1);
+  }
+  for (const m of arr(d.money).slice().reverse()) { const sh = sheetFor(m.who); sh.money = roundMoney((Number(sh.money) || 0) - m.delta); }
+  for (const s of arr(d.stats).slice().reverse()) { const st = sheetFor(s.who).stats[s.stat]; if (st) st[s.field] = (Number(st[s.field]) || 0) - s.delta; }
+  for (const kind of ['skills', 'items']) {
+    for (const k of arr(d[kind]).slice().reverse()) {
+      const L = sheetFor(k.who)[kind]; const i = L.findIndex((e) => e.name.toLowerCase() === k.name.toLowerCase());
+      if (k.prev) { if (i >= 0) L[i] = k.prev; else L.push(k.prev); } else if (i >= 0) L.splice(i, 1);
+    }
+  }
+}
+/* small pills under a narrator message showing what changed */
+function changePills(d) {
+  if (!d) return '';
+  const name = (id) => id === 'player' ? (persona()?.name.split(' ')[0] || 'You') : (P.story.cast.find((c) => c.id === id)?.short || id);
+  const sgn = (n) => (n > 0 ? '+' : '') + n;
+  const pills = [
+    ...arr(d.rel).map((r) => `<span class="pill ${r.delta < 0 ? 'b' : ''}" title="${esc(r.why || '')}">♥ ${esc(name(r.id))} ${r.delta ? sgn(r.delta) : ''}${r.why ? ` · ${esc(r.why)}` : ''}</span>`),
+    ...arr(d.stats).map((s) => `<span class="pill v" title="${esc(s.why || '')}">▲ ${esc(name(s.who))} ${esc(P.story.statDefs.find((x) => x.id === s.stat)?.name || s.stat)} ${sgn(s.delta)}</span>`),
+    ...arr(d.skills).map((k) => `<span class="pill s">✦ ${k.op === 'remove' ? 'Lost' : k.prev ? 'Improved' : 'New skill'}: ${esc(k.name)}</span>`),
+    ...arr(d.items).map((k) => `<span class="pill g">◆ ${k.op === 'remove' ? 'Lost' : 'Got'}: ${esc(k.name)}</span>`),
+    ...arr(d.money).map((m) => `<span class="pill ${m.delta < 0 ? 'b' : 'g'}" title="${esc(m.why || '')}">● ${esc(name(m.who))} ${m.delta > 0 ? '+' : '−'}${esc(fmtMoney(Math.abs(m.delta)))}${m.why ? ` · ${esc(m.why)}` : ''}</span>`)];
+  return pills.length ? `<div class="chg">${pills.join('')}</div>` : '';
+}
+
+/* ---------- relationships panel ---------- */
+function openRelPanel() {
+  const sc = relScale();
+  const known = P.story.cast.filter((c) => P.p.rels?.[c.id]);
+  const rest = P.story.cast.filter((c) => !P.p.rels?.[c.id]);
+  const row = (c, met) => {
+    const r = met ? relOf(c) : { value: c.rel ?? sc.start, blurb: c.relBlurb || '', log: [] };
+    const lv = levelFor(sc.levels, r.value); const pct = Math.round(100 * (r.value - sc.min) / Math.max(1, sc.max - sc.min));
+    return `<div class="rrow">${avatar(portraitOf(c, 'neutral'), c.name, 48)}<div class="grow">
+      <div class="row"><b class="grow">${esc(c.name)}</b><span class="rv">${r.value}<span class="faint">/${sc.max}</span></span></div>
+      <div class="rbar"><i style="width:${clamp(pct, 2, 100)}%"></i></div>
+      <div class="small">${lv?.name ? `<span class="pill v">${esc(lv.name)}</span> ` : ''}${esc(r.blurb || (met ? '' : 'Not met yet'))}</div>
+      ${r.log.length ? `<details class="rlog"><summary class="faint small">History (${r.log.length})</summary>${r.log.map((x, i) => [x, i]).reverse().map(([x, i]) => `<div class="small hrow">${x.delta ? `<b class="${x.delta < 0 ? 'neg' : 'posv'}">${x.delta > 0 ? '+' : ''}${x.delta}</b> ` : ''}${esc(x.why || '')}${met ? `<button class="xbtn" data-rlx="${esc(c.id)}" data-i="${i}" aria-label="Remove from history">✕</button>` : ''}</div>`).join('')}</details>` : ''}
+      ${met ? `<button class="btn ghost sm" data-rel-edit="${esc(c.id)}">${ICON.edit} Adjust</button>` : ''}
+      ${P.story.statDefs.length || sheetHas(c.sheet) ? `<button class="btn ghost sm" data-sheet="${esc(c.id)}">Character sheet</button>` : ''}
+    </div></div>`;
+  };
+  sheetModal('Relationships', `<div class="list">${known.sort((a, b) => relOf(b).value - relOf(a).value).map((c) => row(c, true)).join('')}
+    ${rest.length ? `<details class="rest"><summary class="muted">Everyone else (${rest.length})</summary><div class="list" style="margin-top:10px">${rest.map((c) => row(c, false)).join('')}</div></details>` : ''}</div>`,
+  (w) => w.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-sheet]'); if (b) { w.remove(); return openSheet(b.dataset.sheet); }
+    const x = e.target.closest('[data-rlx]');
+    if (x) { snapshot('relationship'); relOf(P.story.cast.find((c) => c.id === x.dataset.rlx)).log.splice(+x.dataset.i, 1); await PlayStore.saveMeta(); w.remove(); return openRelPanel(); }
+    const ed = e.target.closest('[data-rel-edit]');
+    if (ed) {
+      const c = P.story.cast.find((cc) => cc.id === ed.dataset.relEdit), R = relOf(c), sc2 = relScale();
+      const v = await promptDlg(`${c.name}: relationship (${sc2.min}-${sc2.max})`, String(R.value));
+      if (v == null) return;
+      const n = Number(v); if (!Number.isFinite(n)) return toast('That needs to be a number.');
+      const bl = await promptDlg(`How ${c.short || c.name} sees ${persona()?.name.split(' ')[0] || 'you'}`, R.blurb, true);
+      if (bl == null) return;
+      snapshot('relationship');
+      R.value = clamp(Math.round(n), sc2.min, sc2.max); R.blurb = bl.trim().slice(0, 160);
+      await PlayStore.saveMeta(); w.remove(); openRelPanel(); toast('Relationship updated');
+    }
+  }));
+}
+function sheetModal(title, html, wire) {
+  const w = document.createElement('div'); w.className = 'modal sheet';
+  w.innerHTML = `<div class="modal-card wide" role="dialog" aria-modal="true"><div class="row"><h3 class="grow">${esc(title)}</h3><button class="icon-btn" data-close aria-label="Close">✕</button></div><div class="mbody">${html}</div></div>`;
+  document.body.appendChild(w);
+  w.addEventListener('click', (e) => { if (e.target === w || e.target.closest('[data-close]')) { w.remove(); w.onclose && w.onclose(); } });
+  wire && wire(w);
+  return w;
+}
+
+/* ---------- character sheet viewer (copy / edit / close) ---------- */
+function openSheet(who = 'player') {
+  const sh = sheetFor(who);
+  const name = who === 'player' ? (persona()?.name || 'You') : (P.story.cast.find((c) => c.id === who)?.name || who);
+  const defs = P.story.statDefs;
+  const view = () => `
+    ${hasMoney() ? `<div class="row money"><span class="grow"><b>${esc(P.story.currency.name || 'Money')}</b></span><span class="pill g">● ${esc(fmtMoney(sh.money))}</span></div>` : ''}
+    ${defs.length ? `<div class="tbl ro"><div class="tr th"><span>Stat</span><span>Base</span><span>Mod</span><span>Eff.</span></div>
+      ${defs.map((d) => { const x = sh.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(sh, d)); return `<div class="tr"><span><b>${esc((d.icon ? d.icon + ' ' : '') + d.name)}</b>${lv?.name ? `<div class="faint small">${esc(lv.name)}</div>` : ''}</span><span>${esc(x.base ?? d.start ?? 0)}</span><span>${x.mod ? (x.mod > 0 ? '+' : '') + x.mod : '—'}</span><span class="eff">${statShow(sh, d)}</span></div>`; }).join('')}</div>` : ''}
+    <div class="sh">${ICON.bolt} Skills</div>${sh.skills.length ? `<div class="list">${sh.skills.map((k) => `<div class="item"><b>${esc(k.name)}</b>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">None yet. The narrator adds skills as they are earned.</p>'}
+    <div class="sh">${ICON.bag} Inventory</div>${sh.items.length ? `<div class="list">${sh.items.map((k) => `<div class="item"><div class="row"><b class="grow">${esc(k.name)}</b><span class="pill">×${esc(k.qty ?? 1)}</span></div>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Empty.</p>'}
+    ${sh.custom.filter((x) => x.title || x.text).map((x) => `<div class="sh">${ICON.doc} ${esc(x.title || 'Notes')}</div><p class="pre small">${esc(x.text)}</p>`).join('')}
+    <div class="row end" style="margin-top:14px"><button class="btn ghost" data-sact="copy">${ICON.copy} Copy</button><button class="btn" data-sact="edit">${ICON.edit} Edit</button><button class="btn primary" data-close>Close</button></div>`;
+  const w = sheetModal(`${name} · Character sheet`, view(), null);
+  const body = $('.mbody', w);
+  const holder = { sheet: sh };
+  let editing = false;
+  const showEdit = () => { body.innerHTML = `<p class="muted small" style="margin-top:0">Fixes here change this playthrough only. The narrator normally handles growth.</p>${sheetEditor(P.story, sh, 'sheet')}<div class="row end" style="margin-top:14px"><button class="btn primary" data-sact="done">Done</button></div>`; };
+  bindForm(body, holder, () => { editing = true; });
+  body.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-sact],[data-act]'); if (!b) return;
+    const a = b.dataset.sact || b.dataset.act;
+    if (a === 'copy') { try { await navigator.clipboard.writeText(`${name}\n${sheetText(sh) || '(empty sheet)'}`); toast('Sheet copied'); } catch (_) { toast('Copy is blocked here.'); } }
+    if (a === 'edit') showEdit();
+    if (a === 'add') { getPath(holder, b.dataset.list).push(TEMPLATES[b.dataset.tpl]()); showEdit(); }
+    if (a === 'rm') { getPath(holder, b.dataset.list).splice(+b.dataset.i, 1); editing = true; showEdit(); }
+    if (a === 'done') { body.innerHTML = view(); if (editing) { await PlayStore.saveMeta(); toast('Sheet saved'); editing = false; } }
+  });
+  w.onclose = () => { if (editing) PlayStore.saveMeta(); };
+}
+
+/* ---------- playthrough settings ---------- */
+function openPlaySettings() {
+  const st = P.p.settings;
+  const personas = P.story.personas;
+  const html = `<div class="form">
+    ${field(st, 'Narrator model', 'model', { kind: 'select', options: MODELS.map((m) => [m.id, `${m.label} · ${m.desc}`]) })}
+    ${field(st, 'Reply length', 'length', { kind: 'select', options: [['short', 'Short · 200-350 words'], ['medium', 'Medium · 350-600 words (OOC)'], ['long', 'Long · 600-900 words']] })}
+    ${personas.length > 1 ? field({ personaId: P.p.personaId }, 'Playing as', 'personaId', { kind: 'select', options: personas.map((x) => [x.id, x.name]) }) : ''}
+    ${field(st, 'Standing rule', 'standingRule', { kind: 'area', rows: 3, hint: 'Sent with every reply in this playthrough.', ph: 'e.g. Keep romance slow; no time skips unless I ask.' })}
+    ${field(st, 'Guidance for the next reply', 'guidance', { kind: 'area', rows: 3, hint: 'Used once, then cleared.', ph: 'e.g. Have Riley bring up the ranking test.' })}
+    ${field(st, 'Continue may act for me', 'continueMayAct', { kind: 'toggle', hint: 'When you send an empty message, the narrator continues the scene. With this on it may also have your character take small, in-character actions.' })}
+    <div class="sh">${ICON.pulse} Background jobs</div>
+    ${field(st, 'Pause all background jobs', 'paused', { kind: 'toggle', hint: 'Summaries, the wiki and memories stop updating until you turn this off.' })}
+    <div class="row">${field(st, 'Archivist every … replies', 'archivistEvery', { kind: 'number', cls: 'grow' })}${field(st, 'Checks and ideas every … replies', 'auditEvery', { kind: 'number', cls: 'grow' })}</div>
+    <div class="list">${Object.entries(JOBS).map(([k, j]) => { const s = P.p.jobState?.[k]; return `<div class="item jobrow"><label class="toggle"><input type="checkbox" data-job="${k}" ${st.jobsOff?.[k] ? '' : 'checked'}><span class="sw" aria-hidden="true"></span><span><b>${esc(j.label)}</b><span class="hint">${esc(j.desc)}${s?.autoPaused && st.jobsOff?.[k] ? ' · paused after errors' : ''}${s?.err ? ' · last error: ' + esc(s.err) : ''}</span></span></label>
+      <select data-jobmodel="${k}" aria-label="${esc(j.label)} model">${[{ id: 'job', label: 'Background model (Settings)' }, ...MODELS.filter((m) => m.id !== 'default')].map((m) => `<option value="${m.id}" ${(MODELS.some((x) => x.id === (st.jobs?.[k] || JOB_MODELS[k])) ? (st.jobs?.[k] || JOB_MODELS[k]) : 'job') === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>`; }).join('')}</div>
+  </div>`;
+  const w = sheetModal('Playthrough settings', html, null);
+  let changed = false;
+  bindForm($('.mbody', w), st, (path, v) => { changed = true; if (path === 'personaId') { P.p.personaId = v; delete st.personaId; } });
+  $('.mbody', w).addEventListener('change', (e) => {
+    const j = e.target.closest('[data-job]'), jm = e.target.closest('[data-jobmodel]');
+    st.jobsOff = st.jobsOff || {}; st.jobs = st.jobs || {};
+    if (j) { if (j.checked) { delete st.jobsOff[j.dataset.job]; const s = P.p.jobState?.[j.dataset.job]; if (s) { s.fails = 0; s.autoPaused = false; } } else st.jobsOff[j.dataset.job] = true; changed = true; }
+    if (jm) { st.jobs[jm.dataset.jobmodel] = jm.value; changed = true; }
+  });
+  w.onclose = async () => { if (changed) { await PlayStore.saveMeta(); toast('Settings saved'); renderFeed(false); } };
+}

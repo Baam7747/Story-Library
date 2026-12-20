@@ -1,0 +1,321 @@
+'use strict';
+/* ---------- app shell ---------- */
+const APP_VERSION = '1.9.0';
+const view = () => $('#view');
+let route = 'library';
+
+
+
+function setNav(r) { $$('#nav button').forEach((b) => { if (b.dataset.go === r) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); }
+async function go(r) { document.body.classList.remove('playing'); if (Ed.timer || Ed.memTimer) await leaveEditor(); if (['library', 'continue', 'settings'].includes(r)) { Ed.story = null; Ed.mem = null; topbar(); } route = r; setNav(['story', 'edit', 'char'].includes(r) ? 'library' : r); render(); window.scrollTo(0, 0); }
+function goTo(r) { route = r; setNav('library'); render(); window.scrollTo(0, 0); }
+
+function render() {
+  view().onclick = null;
+  if (route === 'library') return renderLibrary();
+  if (route === 'continue') return renderContinue();
+  if (route === 'settings') return renderSettings();
+  if (route === 'story') return renderStoryDetail();
+  if (route === 'edit') return renderEditor();
+  if (route === 'char') return renderChar();
+  if (route === 'play') return P.p ? renderPlay() : renderContinue();
+  if (route === 'wiki') return renderWiki();
+}
+
+function storageBanner() {
+  if (Store.mode === 'cloud') return '';
+  return `<div class="banner">Saving is off: this browser blocked on-device storage. Open the app from Safari or the Home Screen icon, not a private tab.</div>`;
+}
+
+/* ---------- library ---------- */
+function renderLibrary() {
+  const { stories, plays } = Lib.index;
+  const cards = stories.map((s) => `
+    <article class="scard" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="Open ${esc(s.title)}">
+      <div class="scover" style="${s.cover ? `background-image:url('${esc(imgUrl(s.cover))}')` : ''}"></div>
+      <div class="sbody"><h3>${esc(s.title)}</h3><p class="muted">${esc(s.tagline || '')}</p>
+      <div class="row">${(s.tags || []).slice(0, 3).map((t) => `<span class="pill v">${esc(t)}</span>`).join('')}<span class="pill">${plays.filter((p) => p.storyId === s.id).length} runs</span></div></div>
+    </article>`).join('');
+  view().innerHTML = `
+  <style>
+    .hero{position:relative;overflow:hidden;border-radius:24px;min-height:300px;padding:26px;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;
+      background:radial-gradient(60% 80% at 80% 10%,rgba(244,114,182,.45),transparent 60%),radial-gradient(70% 90% at 10% 100%,rgba(139,92,246,.55),transparent 60%),linear-gradient(160deg,#241a4d,#120e29);box-shadow:var(--glow)}
+    .hero>*{position:relative} .hero .pill{align-self:flex-start} .hero h1{font-size:clamp(32px,7vw,48px);max-width:14ch;text-shadow:0 2px 18px rgba(12,10,26,.6)}
+    .hero p{margin:0;max-width:36ch;color:#e6dcff}
+    .hero svg.sky{z-index:0;position:absolute!important;inset:0;width:100%;height:100%;pointer-events:none}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:14px;margin-top:14px}
+    .scard{background:var(--card);border-radius:var(--r);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+    .scover{aspect-ratio:16/10;background:linear-gradient(150deg,#3b2470,#1a1236) center/cover}
+    .sbody{padding:14px 16px 16px;display:grid;gap:6px} .sbody h3{font-size:19px} .sbody p{margin:0;font-size:14px}
+    .empty{margin-top:14px;text-align:center;padding:30px 18px}
+  </style>
+  ${storageBanner()}
+  <section class="hero">
+    <svg class="sky" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <circle cx="318" cy="70" r="34" fill="#ffe6f6" opacity=".92"/><circle cx="334" cy="60" r="32" fill="#2a1d55"/>
+      ${Array.from({ length: 26 }, (_, i) => `<circle cx="${(i * 97) % 400}" cy="${(i * 53) % 190}" r="${(i % 3) * .6 + .6}" fill="#fff" opacity="${.35 + (i % 4) * .15}"/>`).join('')}
+      <path d="M0 286 Q90 268 180 282 T360 276 T400 280 V300 H0Z" fill="#0f0b22" opacity=".85"/>
+    </svg>
+    <span class="pill">Your library</span>
+    <h1>Step into your stories</h1>
+    <p>Every world you play lives here, with its cast, memories and runs, and loads only when you open it.</p>
+  </section>
+  <div class="row" style="margin-top:22px"><div class="sec-h grow" style="margin:0">${ICON.book} Your stories</div><button class="btn primary" id="newStory">${ICON.plus} New story</button></div>
+  <div id="inbox"></div><div id="qLib"></div>
+  ${stories.length ? `<div class="grid">${cards}</div>` : `
+  <div class="card empty">
+    <h2 style="font-size:22px">No stories yet</h2>
+    <p class="muted">Tap New story to set one up: its plot, rules, cast and openings.</p>
+  </div>`}`;
+  renderInbox();
+  paintQueue(); $('#qLib').onclick = onQueueClick;
+  $('#newStory').onclick = async () => { const s = await Lib.createStory(); Ed.story = s; Ed.tab = 'profile'; goTo('edit'); };
+  $$('[data-open]').forEach((el) => { const open = () => openStory(el.dataset.open); el.onclick = open; el.onkeydown = (e) => { if (e.key === 'Enter') open(); }; });
+}
+
+/* inbox: story files waiting to be imported, each {url, title}; filled from outside the app (e.g. by Claude) */
+async function renderInbox() {
+  const box = $('#inbox'); if (!box) return;
+  const inbox = (await Store.get('inbox').catch(() => null)) || [];
+  if (!inbox.length) { box.innerHTML = ''; return; }
+  box.innerHTML = inbox.map((it, i) => `<div class="banner" style="margin-top:12px;display:flex;gap:10px;align-items:center">
+    <div class="grow"><b>Ready to import:</b> ${esc(it.title || 'story file')}</div>
+    <button class="btn sm ghost" data-inbox-skip="${i}">Dismiss</button>
+    <button class="btn sm primary" data-inbox-go="${i}">Import</button></div>`).join('');
+  box.onclick = async (e) => {
+    const go = e.target.closest('[data-inbox-go]'), skip = e.target.closest('[data-inbox-skip]');
+    if (!go && !skip) return;
+    const i = +(go || skip).dataset[go ? 'inboxGo' : 'inboxSkip'];
+    const it = inbox[i];
+    if (go) {
+      try {
+        if (!/^\/_blob\/[a-z0-9]+$/i.test(it.url)) throw new Error('That import link is not a file of this app.');
+        const r = await fetch(it.url); if (!r.ok) throw new Error('Could not download the story file (' + r.status + ').');
+        if (it.kind === 'hunter-save') {
+          const lm = loadingModal('Bringing your playthrough over…');
+          let p;
+          try { const save = safeJson(await r.text()); p = await importLegacySave(save, (k, n) => lm.update('Copying messages', `Part ${k} of ${n}`)); }
+          finally { lm.close(); }
+          inbox.splice(i, 1); await Store.put('inbox', inbox);
+          toast(`Imported ${p.msgCount} messages`);
+          return openPlay(p.id);
+        }
+        const ok = await importStoryFile(new File([await r.blob()], 'inbox.json'));
+        if (!ok) return;
+      } catch (err) { Diag.error('inbox', err); toast(err.message); return; }
+    }
+    inbox.splice(i, 1); await Store.put('inbox', inbox); renderLibrary();
+  };
+}
+
+async function importStoryFile(f) {
+  try {
+    const obj = safeJson(await f.text());
+    if (!obj) throw new Error('That file could not be read as JSON.');
+    const src = obj.kind === 'story' ? obj.story : obj;
+    let asCopy = false;
+    if (src && Lib.card(src.id)) {
+      const replace = await dialog({ title: 'Story already in your library', body: `"${src.title}" is already here. Replace it, or import as a separate copy?`, ok: 'Replace', cancel: 'Import as copy' });
+      asCopy = !replace;
+    }
+    const s = await withLoading('Importing the story…', () => Lib.importStory(obj, { asCopy }));
+    toast('Imported ' + s.title);
+    renderLibrary();
+    return true;
+  } catch (err) { Diag.error('import', err); toast(err.message); return false; }
+}
+
+/* ---------- playing ---------- */
+function renderContinue() {
+  const { plays, stories } = Lib.index;
+  view().innerHTML = `${storageBanner()}
+  <div class="sec-h">${ICON.chat} Continue playing</div>
+  ${plays.length ? `<div class="list">${plays.map((p) => playRow(p, stories.find((s) => s.id === p.storyId))).join('')}</div>`
+    : `<div class="card"><p class="muted" style="margin:0">Nothing in progress yet. Open a story and tap Start on one of its openings.</p></div>`}`;
+  view().onclick = (e) => { const r = e.target.closest('[data-play]'); if (r) openPlay(r.dataset.play); };
+}
+function playRow(p, s) {
+  return `<button class="prow" data-play="${esc(p.id)}">${avatar(s?.cover || '', s?.title || '?', 52)}
+    <div class="grow"><b>${esc(p.name)}</b><div class="muted">${esc(s?.title || 'Missing story')} · ${p.msgCount} messages${p.where ? ' · ' + esc(p.where) : ''}</div><div class="faint">${esc(fmtDate(p.updatedAt))}</div></div>${ICON.play}</button>`;
+}
+
+/* ---------- settings and diagnostics ---------- */
+async function renderSettings() {
+  const boot = await Store.get('diag-boot').catch(() => null);
+  const st = await Store.get('selftest').catch(() => null);
+  view().innerHTML = `${storageBanner()}
+  ${geminiCard()}
+  ${backupCard()}
+  <div class="sec-h" style="margin-top:26px">${ICON.db} Storage</div>
+  <div class="card glow">
+    <div class="stat-trio">
+      <div><b>${Lib.index.stories.length}</b><span>Stories</span></div>
+      <div><b>${Lib.index.plays.length}</b><span>Runs</span></div>
+      <div><b>${st?.runs || 0}</b><span>Test reloads</span></div>
+    </div>
+    <dl class="kv" style="margin:16px 4px 0">
+      <dt>Saving</dt><dd>${Store.mode === 'cloud' ? '<span class="pill g">On · saved on this device</span>' : '<span class="pill b">Off in this view</span>'}</dd>
+      <dt>App version</dt><dd>${APP_VERSION} · data format ${FORMAT}</dd>
+      <dt>Last start</dt><dd>${boot ? esc(new Date(boot.at).toLocaleString()) + ' · ' + boot.ms + ' ms · ' + (boot.ok ? 'OK' : 'failed') : 'none yet'}</dd>
+    </dl>
+  </div>
+
+  <div class="sec-h" style="margin-top:26px">${ICON.shield} Save safety test</div>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Writes a large test record, makes a restore point, saves a newer copy, then cuts a save off halfway on purpose. It passes if the app still loads the last good copy and the restore point.</p>
+    <button class="btn primary block" id="runTest" ${Store.mode === 'cloud' ? '' : 'disabled'}>${ICON.spark} Run save test</button>
+    <div id="testOut" class="list" style="margin-top:14px"></div>
+    <p class="faint" style="font-size:14px;margin-bottom:0">Reload the app afterwards: "Test reloads" should go up by one each time, which shows the test record survived.</p>
+  </div>
+
+  <div class="sec-h" style="margin-top:26px">${ICON.pulse} Startup check</div>
+  <div class="card"><div class="log">${esc((boot?.steps || Diag.steps).map((s) => `${String(s.t).padStart(5)} ms  ${s.step}${s.info ? '  ' + JSON.stringify(s.info) : ''}`).join('\n'))}</div></div>
+
+  <div class="sec-h" style="margin-top:26px">${ICON.pulse} Error log</div>
+  <div class="card">${Diag.errors.length ? `<div class="log">${esc(Diag.errors.map((e) => `${e.at}  [${e.where}] ${e.msg}`).join('\n'))}</div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>`;
+  $('#runTest')?.addEventListener('click', runSelfTest);
+  bindGemini(); bindBackup();
+}
+
+/* ---------- Settings → Gemini ---------- */
+const SAFETY_LEVELS = [['BLOCK_NONE', 'Off (only Google\'s fixed limits)'], ['BLOCK_ONLY_HIGH', 'Lenient (block only clearly harmful)'], ['BLOCK_MEDIUM_AND_ABOVE', 'Standard'], ['BLOCK_LOW_AND_ABOVE', 'Strict']];
+function modelSelect(id, cur, list, blank) {
+  const opts = list.length ? list : (cur ? [{ id: cur, label: cur }] : []);
+  return `<select id="${id}">${blank ? `<option value="">${esc(blank)}</option>` : ''}${opts.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}${m.id !== m.label ? ' · ' + esc(m.id) : ''}</option>`).join('')}</select>`;
+}
+function geminiCard() {
+  const c = PLATFORM.cfg(), has = !!c.key, u = PLATFORM.lastUsage();
+  return `<div class="sec-h">${ICON.spark} Gemini</div>
+  <div class="card glow">
+    <p class="muted" style="margin-top:0">The narrator runs on Google Gemini with your own API key. Get one free at aistudio.google.com → Get API key. The key is kept only on this device.</p>
+    <label class="field"><span>API key</span><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved · ' + esc('••••' + c.key.slice(-4)) : 'Paste your key'}"></label>
+    <div class="row"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace key' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test and load models</button>${has ? '<button class="btn ghost bad" id="gForget">Remove key</button>' : ''}</div>
+    <div id="gOut" class="faint" style="margin:10px 2px 0;font-size:14px">${has ? (c.models.length ? c.models.length + ' models available.' : 'Tap Test to load your models.') : 'No key yet.'}</div>
+    <label class="field" style="margin-top:14px"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
+    <label class="field"><span>Background model</span>${modelSelect('gJobs', c.jobs, c.models, 'Same as the narrator')}<span class="hint">Summaries, wiki, keywords and memory. A cheaper Flash model is fine here.</span></label>
+    <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">How readily Gemini blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
+    ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(u.model)} · ${u.usage ? (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + (u.usage.candidatesTokenCount || 0).toLocaleString() + ' out tokens' : ''}</p>` : ''}
+  </div>`;
+}
+function bindGemini() {
+  const out = $('#gOut');
+  const test = async () => {
+    out.textContent = 'Checking your key…';
+    try {
+      const list = await PLATFORM.listModels();
+      list.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+      const c = PLATFORM.cfg();
+      const pro = list.find((m) => /pro/.test(m.id)) || list[0];
+      const flash = list.find((m) => /flash/.test(m.id) && !/lite|preview|exp/.test(m.id)) || list.find((m) => /flash/.test(m.id)) || list[0];
+      await PLATFORM.saveCfg({ models: list, narrator: c.narrator && list.some((m) => m.id === c.narrator) ? c.narrator : (pro?.id || ''), jobs: c.jobs && list.some((m) => m.id === c.jobs) ? c.jobs : (flash?.id || '') });
+      setModels(list);
+      toast('Key works · ' + list.length + ' models'); renderSettings();
+    } catch (e) { out.textContent = sampleMsg(e) + (e.message && e.code ? ' (' + String(e.message).slice(0, 140) + ')' : ''); }
+  };
+  $('#gSave').onclick = async () => {
+    const k = $('#gKey').value.trim();
+    if (!k) return toast('Paste your key first.');
+    await PLATFORM.saveCfg({ key: k }); $('#gKey').value = ''; await test();
+  };
+  if ($('#gTest')) $('#gTest').onclick = test;
+  if ($('#gForget')) $('#gForget').onclick = async () => { if (await dialog({ title: 'Remove key?', body: 'The narrator stops working until you add a key again. Your stories are not touched.', ok: 'Remove', danger: true })) { await PLATFORM.saveCfg({ key: '', models: [] }); setModels([]); renderSettings(); } };
+  $('#gNarr').onchange = (e) => PLATFORM.saveCfg({ narrator: e.target.value });
+  $('#gJobs').onchange = (e) => PLATFORM.saveCfg({ jobs: e.target.value });
+  $('#gSafe').onchange = (e) => PLATFORM.saveCfg({ safety: e.target.value });
+}
+
+/* ---------- Settings → Backup ---------- */
+function backupCard() {
+  return `<div class="sec-h" style="margin-top:26px">${ICON.shield} Backup</div>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Everything lives on this device. Save a backup now and then (stories, playthroughs, memory, wiki and pictures in one file) and keep it in iCloud Drive or Files. Restoring adds the backup's contents to this device.</p>
+    <div class="row"><button class="btn primary" id="bkSave">${ICON.doc} Save backup</button><button class="btn ghost" id="bkLoad">${ICON.plus} Restore from file</button></div>
+    <div id="bkOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
+  </div>`;
+}
+function bindBackup() {
+  const out = $('#bkOut');
+  $('#bkSave').onclick = async () => {
+    try {
+      await Store.flush();
+      const pack = await PLATFORM.exportAll((n, t) => { out.textContent = `Packing pictures ${n} / ${t}…`; });
+      const d = new Date(), name = `Story Library backup ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+      out.textContent = 'Saving file…';
+      await PLATFORM.kvPut('lastBackup', Date.now());
+      const r = await (await claude.use('downloads')).save({ filename: name, data: JSON.stringify(pack), type: 'application/json' });
+      out.textContent = r && r.cancelled ? 'Cancelled.' : `Backup ready: ${Object.keys(pack.docs).length} records, ${Object.keys(pack.blobs).length} pictures.`;
+    } catch (e) { Diag.error('backup', e); out.textContent = 'Backup failed: ' + (e.message || e); }
+  };
+  $('#bkLoad').onclick = async () => {
+    const f = await pickFile('application/json,.json'); if (!f) return;
+    try {
+      out.textContent = 'Reading file…';
+      const pack = JSON.parse(await f.text());
+      const n = Object.keys(pack.docs || {}).length;
+      if (!(await dialog({ title: 'Restore this backup?', body: `${n} records and ${Object.keys(pack.blobs || {}).length} pictures. Anything with the same name on this device is replaced by the backup's copy.`, ok: 'Restore' }))) { out.textContent = ''; return; }
+      const r = await PLATFORM.importAll(pack, (i, t) => { out.textContent = `Restoring pictures ${i} / ${t}…`; });
+      out.textContent = `Restored ${r.docs} records and ${r.pictures} pictures. Reopening…`;
+      setTimeout(() => location.reload(), 900);
+    } catch (e) { Diag.error('restore', e); out.textContent = 'Restore failed: ' + (e.message || e); }
+  };
+}
+
+async function runSelfTest() {
+  const out = $('#testOut'); const btn = $('#runTest');
+  btn.disabled = true; out.innerHTML = '';
+  const line = (ok, text) => { out.insertAdjacentHTML('beforeend', `<div class="item"><span class="pill ${ok ? 'g' : 'b'}">${ok ? 'Pass' : 'Fail'}</span> <b>${esc(text)}</b></div>`); };
+  const big = (tag) => ({ tag, body: Array.from({ length: 2600 }, (_, i) => `${tag} line ${i} ` + 'x'.repeat(90)) }); // ~260 KB, forces chunking
+  const key = 'selftest-big';
+  let allOk = true;
+  const check = (ok, text) => { allOk = allOk && ok; line(ok, text); };
+  try {
+    await Store.put(key, big('v1'));
+    Store.forget(key);
+    check((await Store.get(key))?.tag === 'v1', 'Large record saved in pieces and read back');
+    await Store.pin([key], 'rp-test');
+    await Store.put(key, big('v2'));
+    Store.forget(key);
+    check((await Store.get(key))?.tag === 'v2', 'Newer copy saved');
+    Store.setFailpoint('before-head');
+    let threw = false;
+    try { await Store.put(key, big('v3')); } catch (_) { threw = true; }
+    Store.forget(key);
+    const after = await Store.get(key);
+    check(threw && after?.tag === 'v2', 'Save cut off halfway: last good copy still loads');
+    check((await Store.getPinned(key, 'rp-test'))?.tag === 'v1', 'Restore point still opens the older copy');
+    check((await Store.versions(key)).length >= 2, 'Previous versions are kept');
+    await Store.unpin([key], 'rp-test');
+    await Store.del(key);
+    check((await Store.get(key)) === null, 'Test record cleaned up');
+  } catch (e) { Diag.error('selftest', e); check(false, 'Test stopped: ' + (e.message || e)); }
+  Diag.log('selftest', { ok: allOk });
+  toast(allOk ? 'All save checks passed' : 'A save check failed. See the error log.');
+  btn.disabled = false;
+}
+
+/* ---------- boot ---------- */
+async function boot() {
+  $('#nav').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+  const watchdog = setTimeout(() => { Diag.log('stuck', { ms: Diag.uptime }); $('#bootMsg') && ($('#bootMsg').textContent = 'Still opening… if this lasts, reload the app.'); }, 20000);
+  let ok = false;
+  try {
+    Diag.log('caps.wait');
+    await PLATFORM.ready; setModels(PLATFORM.cfg().models);
+    const mode = await Store.init();
+    Diag.log('store', { mode });
+    await Diag.boot(APP_VERSION);
+    await Lib.load();
+    Diag.log('index', { stories: Lib.index.stories.length, plays: Lib.index.plays.length });
+    if (mode === 'cloud') {
+      const st = (await Store.get('selftest').catch(() => null)) || { runs: 0 };
+      st.runs = (st.runs || 0) + 1; st.last = Date.now();
+      await Store.put('selftest', st);
+    }
+    ok = true;
+  } catch (e) { Diag.error('boot', e); }
+  clearTimeout(watchdog);
+  render();
+  if (!ok) view().insertAdjacentHTML('afterbegin', `<div class="banner">The library didn't open cleanly. Details are in Settings → Error log.</div>`);
+  Diag.finish(ok);
+}
+boot();

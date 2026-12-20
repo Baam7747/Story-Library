@@ -1,0 +1,262 @@
+'use strict';
+/* ==========================================================================
+   platform.js — runs the app outside Claude.
+   The rest of the app asks window.claude.use(name) for five services
+   (db, user, sample, assets, downloads). This file provides them on the phone:
+     db        → IndexedDB documents (same paths and save format as before)
+     assets    → picture blobs in IndexedDB, shown through on-device links
+     sample    → Google Gemini, streaming, called straight from the phone
+     downloads → the share sheet / file download
+     user      → a fixed local id
+   ========================================================================== */
+const PLATFORM = (() => {
+  const DBNAME = 'story-library', VER = 1;
+  let idbP = null;
+  const idb = () => idbP || (idbP = new Promise((res, rej) => {
+    const r = indexedDB.open(DBNAME, VER);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('docs')) d.createObjectStore('docs');
+      if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
+      if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = async (store, mode, fn) => {
+    const d = await idb();
+    return new Promise((res, rej) => {
+      const t = d.transaction(store, mode), s = t.objectStore(store);
+      let out; const q = fn(s);
+      if (q) q.onsuccess = () => { out = q.result; };
+      t.oncomplete = () => res(out);
+      t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Storage write was cancelled'));
+    });
+  };
+  const get = (store, k) => tx(store, 'readonly', (s) => s.get(k));
+  const put = (store, k, v) => tx(store, 'readwrite', (s) => s.put(v, k));
+  const del = (store, k) => tx(store, 'readwrite', (s) => s.delete(k));
+  const keys = (store) => tx(store, 'readonly', (s) => s.getAllKeys());
+  const all = (store) => tx(store, 'readonly', (s) => s.getAll());
+
+  /* ---------- settings kept on the phone (API key, models) ---------- */
+  const CFG_KEY = 'gemini';
+  let cfg = { key: '', narrator: '', jobs: '', safety: 'BLOCK_ONLY_HIGH', models: [], passphrase: '' };
+  async function loadCfg() { try { const v = await get('kv', CFG_KEY); if (v) cfg = { ...cfg, ...v }; } catch (_) {} return cfg; }
+  async function saveCfg(patch) { cfg = { ...cfg, ...patch }; await put('kv', CFG_KEY, cfg); return cfg; }
+
+  /* ---------- pictures ---------- */
+  const urls = new Map();
+  async function preloadBlobs() {
+    try {
+      const d = await idb();
+      await new Promise((res, rej) => {
+        const t = d.transaction('blobs', 'readonly'); const c = t.objectStore('blobs').openCursor();
+        c.onsuccess = () => { const cur = c.result; if (!cur) return; if (!urls.has(cur.key)) urls.set(cur.key, URL.createObjectURL(cur.value)); cur.continue(); };
+        t.oncomplete = res; t.onerror = () => rej(t.error);
+      });
+    } catch (e) { console.warn('pictures not loaded', e); }
+  }
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  async function putBlob(id, blob) { await put('blobs', id, blob); const old = urls.get(id); if (old) URL.revokeObjectURL(old); urls.set(id, URL.createObjectURL(blob)); }
+  const assets = {
+    async upload(blob) { const id = newId(); await putBlob(id, blob); return { id, url: urls.get(id), content_type: blob.type, size_bytes: blob.size }; }
+  };
+  const blobUrl = (id) => (id && urls.get(id)) || '';
+
+  /* ---------- documents ---------- */
+  const snap = (v) => ({ exists: v !== undefined, data: () => v });
+  const db = {
+    doc: (path) => ({
+      get: async () => snap(await get('docs', path)),
+      set: async (v) => { await put('docs', path, JSON.parse(JSON.stringify(v))); },
+      delete: async () => { await del('docs', path); }
+    })
+  };
+  const user = { id: async () => 'local', name: async () => 'You' };
+
+  /* ---------- saving a file ---------- */
+  const downloads = {
+    async save({ filename, data, type }) {
+      const blob = data instanceof Blob ? data : new Blob([typeof data === 'string' ? data : JSON.stringify(data)], { type: type || 'application/json' });
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: filename }); return { ok: true }; }
+        catch (e) { if (e && e.name === 'AbortError') return { ok: false, cancelled: true }; }
+      }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      return { ok: true };
+    }
+  };
+
+  /* ---------- Gemini ---------- */
+  const API = 'https://generativelanguage.googleapis.com/v1beta';
+  const err = (code, message, extra) => Object.assign(new Error(message || code), { code }, extra || {});
+  /* the app still asks for Claude model ids in a few places; map them to the user's Gemini choices */
+  function pickModel(opts) {
+    const m = (opts && opts.model) || '';
+    if (/^gemini|^gemma|^models\//.test(m)) return m.replace(/^models\//, '');
+    const light = /haiku|sonnet|^job$/.test(m);
+    return (light ? (cfg.jobs || cfg.narrator) : (cfg.narrator || cfg.jobs)) || 'gemini-2.5-flash';
+  }
+  const SAFETY_CATS = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'];
+  function body(input, opts, json) {
+    const turns = typeof input === 'string' ? [{ role: 'user', content: input }] : input;
+    const contents = [];
+    for (const t of turns) {
+      const role = t.role === 'assistant' || t.role === 'model' ? 'model' : 'user';
+      const text = String(t.content ?? t.text ?? '');
+      const last = contents[contents.length - 1];
+      if (last && last.role === role) last.parts[0].text += '\n\n' + text; else contents.push({ role, parts: [{ text }] });
+    }
+    if (contents.length && contents[0].role !== 'user') contents.unshift({ role: 'user', parts: [{ text: '(Begin.)' }] });
+    const gen = { maxOutputTokens: (opts && opts.maxTokens) || 8192 };
+    if (opts && typeof opts.temperature === 'number') gen.temperature = opts.temperature;
+    if (json) gen.responseMimeType = 'application/json';
+    const b = { contents, generationConfig: gen, safetySettings: SAFETY_CATS.map((category) => ({ category, threshold: cfg.safety || 'BLOCK_ONLY_HIGH' })) };
+    if (opts && opts.system) b.systemInstruction = { parts: [{ text: opts.system }] };
+    return b;
+  }
+  async function httpError(r) {
+    let j = null; try { j = await r.json(); } catch (_) {}
+    const msg = (j && j.error && j.error.message) || r.statusText || ('HTTP ' + r.status);
+    if (r.status === 400 && /api key/i.test(msg)) return err('bad_key', msg);
+    if (r.status === 401 || r.status === 403) return err('bad_key', msg);
+    if (r.status === 429) return err('rate_limited', msg, { reason: /quota/i.test(msg) ? 'usage_limit' : '' });
+    if (r.status === 404) return err('bad_model', msg);
+    if (r.status === 400 && /too long|token count|exceeds/i.test(msg)) return err('prompt_too_large', msg);
+    if (r.status >= 500) return err('upstream_error', msg);
+    return err('upstream_error', msg);
+  }
+  const partsText = (c) => ((c && c.content && c.content.parts) || []).filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+  function finish(reason, feedback, text) {
+    if (feedback && feedback.blockReason) throw err('refused', 'Blocked by Gemini: ' + feedback.blockReason, { text });
+    if (reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT' || reason === 'BLOCKLIST' || reason === 'RECITATION') {
+      if (!text) throw err('refused', 'Gemini stopped the reply (' + reason + ').');
+    }
+  }
+  async function sample(input, opts = {}) {
+    if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
+    const model = pickModel(opts);
+    let r;
+    try {
+      r = await fetch(`${API}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+        method: 'POST', signal: opts.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
+        body: JSON.stringify(body(input, opts, false))
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped', { text: '' });
+      throw err('offline', 'Could not reach Gemini. Check your connection.');
+    }
+    if (!r.ok) throw await httpError(r);
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '', text = '', reason = '', feedback = null, usage = null;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim(); if (!data || data === '[DONE]') continue;
+          let j; try { j = JSON.parse(data); } catch (_) { continue; }
+          if (j.error) throw err('upstream_error', j.error.message || 'Gemini error');
+          if (j.promptFeedback) feedback = j.promptFeedback;
+          if (j.usageMetadata) usage = j.usageMetadata;
+          const c = j.candidates && j.candidates[0];
+          if (c) { const t = partsText(c); if (t) { text += t; if (opts.onText) opts.onText({ text, delta: t }); } if (c.finishReason) reason = c.finishReason; }
+        }
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped', { text });
+      if (e && e.code) { e.text = e.text || text; throw e; }
+      throw err('upstream_error', "The narrator's connection dropped.", { text });
+    }
+    finish(reason, feedback, text);
+    if (!text.trim()) throw err('empty_completion', 'Gemini returned nothing.');
+    lastUsage = { model, usage, at: Date.now() };
+    return { text, truncated: reason === 'MAX_TOKENS', stop_reason: reason, model, usage };
+  }
+  sample.json = async (input, opts = {}) => {
+    if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
+    const model = pickModel(opts);
+    let r;
+    try {
+      r = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST', signal: opts.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
+        body: JSON.stringify(body(input, opts, true))
+      });
+    } catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
+    if (!r.ok) throw await httpError(r);
+    const j = await r.json();
+    const c = j.candidates && j.candidates[0];
+    const text = partsText(c);
+    finish(c && c.finishReason, j.promptFeedback, text);
+    try { return JSON.parse(text); } catch (_) {
+      const a = text.indexOf('{'), b = text.lastIndexOf('}');
+      try { return JSON.parse(text.slice(a, b + 1)); } catch (__) { throw err('upstream_error', 'Gemini did not return valid JSON.'); }
+    }
+  };
+  let lastUsage = null;
+
+  async function listModels(key) {
+    const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': key || cfg.key } });
+    if (!r.ok) throw await httpError(r);
+    const j = await r.json();
+    return (j.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/i.test(m.name) && !/embedding|image|tts|audio|live|aqa|vision/i.test(m.name))
+      .map((m) => ({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name, desc: (m.description || '').slice(0, 90), input: m.inputTokenLimit }));
+  }
+
+  /* ---------- whole-app backup ---------- */
+  const b64 = (blob) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(blob); });
+  async function exportAll(onProgress) {
+    const d = await idb();
+    const docs = {}, blobs = {};
+    await new Promise((res, rej) => {
+      const t = d.transaction('docs', 'readonly'); const c = t.objectStore('docs').openCursor();
+      c.onsuccess = () => { const cur = c.result; if (!cur) return; docs[cur.key] = cur.value; cur.continue(); };
+      t.oncomplete = res; t.onerror = () => rej(t.error);
+    });
+    const ids = await keys('blobs');
+    let n = 0;
+    for (const id of ids) { const bl = await get('blobs', id); blobs[id] = { type: bl.type, data: await b64(bl) }; n++; if (onProgress) onProgress(n, ids.length); }
+    return { app: 'story-library', format: 1, at: Date.now(), docs, blobs };
+  }
+  async function importAll(pack, onProgress) {
+    if (!pack || pack.app !== 'story-library' || !pack.docs) throw new Error('That file is not a Story Library backup.');
+    const d = await idb();
+    const docKeys = Object.keys(pack.docs);
+    await new Promise((res, rej) => {
+      const t = d.transaction('docs', 'readwrite'); const s = t.objectStore('docs');
+      for (const k of docKeys) s.put(pack.docs[k], k);
+      t.oncomplete = res; t.onerror = () => rej(t.error);
+    });
+    const bids = Object.keys(pack.blobs || {});
+    let n = 0;
+    for (const id of bids) {
+      const x = pack.blobs[id];
+      const bin = atob(x.data); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      await putBlob(id, new Blob([u8], { type: x.type || 'image/webp' }));
+      n++; if (onProgress && n % 10 === 0) onProgress(n, bids.length);
+    }
+    return { docs: docKeys.length, pictures: bids.length };
+  }
+
+  async function persist() { try { if (navigator.storage && navigator.storage.persist) return await navigator.storage.persist(); } catch (_) {} return false; }
+  async function usage() { try { if (navigator.storage && navigator.storage.estimate) return await navigator.storage.estimate(); } catch (_) {} return null; }
+
+  const ready = (async () => { await loadCfg(); await preloadBlobs(); persist(); })();
+  const services = { db, user, sample, assets, downloads };
+  window.claude = { use: async (name) => { await ready; return services[name] || null; } };
+
+  return {
+    ready, blobUrl, putBlob, cfg: () => cfg, saveCfg, listModels, exportAll, importAll, usage, persist,
+    lastUsage: () => lastUsage, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
+  };
+})();
