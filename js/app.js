@@ -195,7 +195,9 @@ function geminiCard() {
     <label class="field" style="margin-top:14px"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
     <label class="field"><span>Background model</span>${modelSelect('gJobs', c.jobs, c.models, 'Same as the narrator')}<span class="hint">Summaries, wiki, keywords and memory. A cheaper Flash model is fine here.</span></label>
     <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">How readily Gemini blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
-    ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(u.model)} · ${u.usage ? (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + (u.usage.candidatesTokenCount || 0).toLocaleString() + ' out tokens' : ''}</p>` : ''}
+    <label class="field"><span>Narrator thinking</span><select id="gThink">${[['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'low') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Gemini thinks before it writes; thinking is billed like output. Background jobs never think.</span></label>
+    ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(u.model)}${u.usage ? ' · ' + (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + ((u.usage.candidatesTokenCount || 0) + (u.usage.thoughtsTokenCount || 0)).toLocaleString() + ' out tokens' : ''}${u.usd != null ? ' · about $' + u.usd.toFixed(3) : ''}</p>` : ''}
+    <p class="faint" id="gSpend" style="font-size:13px;margin:4px 0 0"></p>
   </div>`;
 }
 function bindGemini() {
@@ -223,6 +225,8 @@ function bindGemini() {
   $('#gNarr').onchange = (e) => PLATFORM.saveCfg({ narrator: e.target.value });
   $('#gJobs').onchange = (e) => PLATFORM.saveCfg({ jobs: e.target.value });
   $('#gSafe').onchange = (e) => PLATFORM.saveCfg({ safety: e.target.value });
+  $('#gThink').onchange = (e) => PLATFORM.saveCfg({ thinking: e.target.value });
+  PLATFORM.spend().then((sp) => { const el = $('#gSpend'); if (el && sp && sp.month === new Date().toISOString().slice(0, 7)) el.textContent = `This month on this device: about $${sp.usd.toFixed(2)} over ${sp.calls} requests (an estimate; Google AI Studio has the real bill).`; }).catch(() => {});
 }
 
 /* ---------- Settings → From Claude ---------- */

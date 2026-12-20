@@ -41,7 +41,7 @@ const PLATFORM = (() => {
 
   /* ---------- settings kept on the phone (API key, models) ---------- */
   const CFG_KEY = 'gemini';
-  let cfg = { key: '', narrator: '', jobs: '', safety: 'BLOCK_ONLY_HIGH', models: [], passphrase: '' };
+  let cfg = { key: '', narrator: '', jobs: '', safety: 'BLOCK_ONLY_HIGH', thinking: 'low', models: [], passphrase: '' };
   async function loadCfg() { try { const v = await get('kv', CFG_KEY); if (v) cfg = { ...cfg, ...v }; } catch (_) {} return cfg; }
   async function saveCfg(patch) { cfg = { ...cfg, ...patch }; await put('kv', CFG_KEY, cfg); return cfg; }
 
@@ -101,6 +101,15 @@ const PLATFORM = (() => {
     return (light ? (cfg.jobs || cfg.narrator) : (cfg.narrator || cfg.jobs)) || 'gemini-2.5-flash';
   }
   const SAFETY_CATS = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'];
+  /* thinking: Gemini 3+ takes a level, 2.5 takes a token budget; other models get nothing */
+  function thinkingFor(model, light) {
+    const want = light ? 'off' : (cfg.thinking || 'low');
+    const v = (model.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1];
+    const n = v ? parseFloat(v) : 0;
+    if (n >= 3) return { thinkingLevel: want === 'default' ? 'high' : 'low' };
+    if (n >= 2.5) { if (want === 'default') return { thinkingBudget: -1 }; if (want === 'off' && !/pro/.test(model)) return { thinkingBudget: 0 }; return { thinkingBudget: /pro/.test(model) ? 128 : 1024 }; }
+    return null;
+  }
   function body(input, opts, json) {
     const turns = typeof input === 'string' ? [{ role: 'user', content: input }] : input;
     const contents = [];
@@ -111,7 +120,9 @@ const PLATFORM = (() => {
       if (last && last.role === role) last.parts[0].text += '\n\n' + text; else contents.push({ role, parts: [{ text }] });
     }
     if (contents.length && contents[0].role !== 'user') contents.unshift({ role: 'user', parts: [{ text: '(Begin.)' }] });
-    const gen = { maxOutputTokens: (opts && opts.maxTokens) || 8192 };
+    const gen = { maxOutputTokens: (opts && opts.maxTokens) || (json ? 8192 : 16384) };
+    const th = opts && opts.noThinking ? null : thinkingFor(opts._model || '', json || /haiku|sonnet|^job$/.test((opts && opts.model) || ''));
+    if (th) gen.thinkingConfig = th;
     if (opts && typeof opts.temperature === 'number') gen.temperature = opts.temperature;
     if (json) gen.responseMimeType = 'application/json';
     const b = { contents, generationConfig: gen, safetySettings: SAFETY_CATS.map((category) => ({ category, threshold: cfg.safety || 'BLOCK_ONLY_HIGH' })) };
@@ -144,13 +155,17 @@ const PLATFORM = (() => {
       r = await fetch(`${API}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
         method: 'POST', signal: opts.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify(body(input, opts, false))
+        body: JSON.stringify(body(input, { ...opts, _model: model }, false))
       });
     } catch (e) {
       if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped', { text: '' });
       throw err('offline', 'Could not reach Gemini. Check your connection.');
     }
-    if (!r.ok) throw await httpError(r);
+    if (!r.ok) {
+      const e = await httpError(r);
+      if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample(input, { ...opts, noThinking: true });
+      throw e;
+    }
     const reader = r.body.getReader(), dec = new TextDecoder();
     let buf = '', text = '', reason = '', feedback = null, usage = null;
     try {
@@ -178,7 +193,7 @@ const PLATFORM = (() => {
     }
     finish(reason, feedback, text);
     if (!text.trim()) throw err('empty_completion', 'Gemini returned nothing.');
-    lastUsage = { model, usage, at: Date.now() };
+    lastUsage = { model, usage, at: Date.now(), usd: track(model, usage) };
     return { text, truncated: reason === 'MAX_TOKENS', stop_reason: reason, model, usage };
   }
   sample.json = async (input, opts = {}) => {
@@ -189,11 +204,16 @@ const PLATFORM = (() => {
       r = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST', signal: opts.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify(body(input, opts, true))
+        body: JSON.stringify(body(input, { ...opts, _model: model }, true))
       });
     } catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
-    if (!r.ok) throw await httpError(r);
+    if (!r.ok) {
+      const e = await httpError(r);
+      if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample.json(input, { ...opts, noThinking: true });
+      throw e;
+    }
     const j = await r.json();
+    track(model, j.usageMetadata);
     const c = j.candidates && j.candidates[0];
     const text = partsText(c);
     finish(c && c.finishReason, j.promptFeedback, text);
@@ -203,6 +223,21 @@ const PLATFORM = (() => {
     }
   };
   let lastUsage = null;
+  /* rough cost estimate, US$ per million tokens (input, output); thinking counts as output.
+     Prices change: this is a guide, not a bill. */
+  const PRICES = [
+    [/gemini-3\.\d+-pro|gemini-3-pro/, 2, 12], [/gemini-2\.5-pro/, 1.25, 10],
+    [/flash-lite/, 0.3, 2.5], [/gemini-3\.5-flash/, 1.5, 9], [/gemini-3\.[6-9]-flash/, 0.75, 3.75],
+    [/gemini-3-flash|gemini-3\.[0-4]-flash/, 0.5, 3], [/gemini-2\.5-flash/, 0.3, 2.5]
+  ];
+  function priceOf(model) { const p = PRICES.find(([rx]) => rx.test(model)); return p ? { in: p[1], out: p[2] } : null; }
+  function track(model, u) {
+    const p = priceOf(model); if (!p || !u) return null;
+    const usd = ((u.promptTokenCount || 0) * p.in + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * p.out) / 1e6;
+    const mon = new Date().toISOString().slice(0, 7);
+    get('kv', 'spend').then((sp) => { sp = sp && sp.month === mon ? sp : { month: mon, usd: 0, calls: 0 }; sp.usd += usd; sp.calls++; return put('kv', 'spend', sp); }).catch(() => {});
+    return usd;
+  }
 
   async function listModels(key) {
     const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': key || cfg.key } });
@@ -257,6 +292,6 @@ const PLATFORM = (() => {
 
   return {
     ready, blobUrl, putBlob, cfg: () => cfg, saveCfg, listModels, exportAll, importAll, usage, persist,
-    lastUsage: () => lastUsage, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
+    lastUsage: () => lastUsage, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
   };
 })();

@@ -1,7 +1,7 @@
 /* Offline support: keeps a copy of the app on the phone so it opens without a connection.
    App files are served from the copy at once and refreshed in the background, so an update
    shows up the next time the app is opened. Gemini requests always go to the network. */
-const CACHE = 'story-library-v1.9.2-a';
+const CACHE = 'story-library-v1.9.3-a';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './js/platform.js', './js/util.js', './js/diag.js', './js/store.js', './js/schema.js', './js/lib.js', './js/ui.js',
@@ -10,7 +10,7 @@ const SHELL = [
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

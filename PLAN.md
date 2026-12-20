@@ -39,54 +39,64 @@ The current app is left untouched otherwise and keeps working until you're happy
 Each item is checked by test before a phase is called done.
 
 **Library and stories**
-- [ ] Library grid with covers, tags, tagline; Continue row of recent playthroughs
-- [ ] Story page: blurb, expandable opening blurbs (Read more), Tips, playthroughs listed at the top, cast
-- [ ] New story, duplicate, delete; legacy save import
-- [ ] Self-test and storage banner
+- [x] Library grid with covers, tags, tagline; Continue row of recent playthroughs
+- [x] Story page: blurb, expandable opening blurbs (Read more), Tips, playthroughs listed at the top, cast
+- [x] New story, duplicate, delete; legacy save import
+- [x] Self-test and storage banner
 
 **Story editor (all tabs)**
-- [ ] Profile: title, tagline, tags, cover upload / remove
-- [ ] Story: guideline, plot, direction (hidden plan), reminder, style samples (up to 3)
-- [ ] Cast: full name, short name, role, appearance, personality, speech, background, secret, blurb, portraits per mood, add / remove
-- [ ] World: keywords with "also matches" and "always on"
-- [ ] Places: id, name, also-matches, description, picture
-- [ ] Stats: name, icon, unit, min, max (empty = no cap), start, biggest change per scene, current-value pools, top-bar toggle, levels (at, name, prompt), INFO box template, currency (name, symbol, start, prices note, gold/silver/copper denominations), relationship scale (min, max, start, levels)
-- [ ] Openings: title, first scene, note, suggested first moves, date, time, weekday, location
-- [ ] Personas (player characters)
+- [x] Profile: title, tagline, tags, cover upload / remove
+- [x] Story: guideline, plot, direction (hidden plan), reminder, style samples (up to 3)
+- [x] Cast: full name, short name, role, appearance, personality, speech, background, secret, blurb, portraits per mood, add / remove
+- [x] World: keywords with "also matches" and "always on"
+- [x] Places: id, name, also-matches, description, picture
+- [x] Stats: name, icon, unit, min, max (empty = no cap), start, biggest change per scene, current-value pools, top-bar toggle, levels (at, name, prompt), INFO box template, currency (name, symbol, start, prices note, gold/silver/copper denominations), relationship scale (min, max, start, levels)
+- [x] Openings: title, first scene, note, suggested first moves, date, time, weekday, location
+- [x] Personas (player characters)
 
 **Play screen**
-- [ ] OOC-style top stats bar with tap-to-open Stats panel (levels open only when tapped)
-- [ ] Status line (date | time | weekday | location) and Scene panel
-- [ ] Reader: 「」 narration, `Name | "…"` dialogue with 💬, sounds in single quotes, phone texts, growth notices in a quote box, portraits by mood (1–3 per scene), place pictures, place backdrop
-- [ ] INFO box under the latest reply (template placeholders, separators)
-- [ ] Change pills (relationship, stat, item, money) that wrap
-- [ ] Choice chips with edit (pencil) and send (↑)
-- [ ] Thinking timer with seconds; live streaming without image flicker; no automatic scrolling except after sending
-- [ ] Message tools: Edit, Regenerate, Lock as canon, Delete (Copy and Branch here stay removed)
-- [ ] Undo bar, Retry / Keep for failed replies, Continue, Look, OOC questions, slash commands and custom commands, goals
-- [ ] Context viewer (what the narrator was sent)
+- [x] OOC-style top stats bar with tap-to-open Stats panel (levels open only when tapped)
+- [x] Status line (date | time | weekday | location) and Scene panel
+- [x] Reader: 「」 narration, `Name | "…"` dialogue with 💬, sounds in single quotes, phone texts, growth notices in a quote box, portraits by mood (1–3 per scene), place pictures, place backdrop
+- [x] INFO box under the latest reply (template placeholders, separators)
+- [x] Change pills (relationship, stat, item, money) that wrap
+- [x] Choice chips with edit (pencil) and send (↑)
+- [x] Thinking timer with seconds; live streaming without image flicker; no automatic scrolling except after sending
+- [x] Message tools: Edit, Regenerate, Lock as canon, Delete (Copy and Branch here stay removed)
+- [x] Undo bar, Retry / Keep for failed replies, Continue, Look, OOC questions, slash commands and custom commands, goals
+- [x] Context viewer (what the narrator was sent)
 
 **Character sheet and progress**
-- [ ] Stats with current/max pools, uncapped stats, per-scene caps, levels
-- [ ] Skills, items, custom sections (Rank, Affiliation, Title, Quests, Condition)
-- [ ] Money in decimal gold with denominations
-- [ ] Relationships: -50 to 100 scale, blurbs, history log, relationship panel
+- [x] Stats with current/max pools, uncapped stats, per-scene caps, levels
+- [x] Skills, items, custom sections (Rank, Affiliation, Title, Quests, Condition)
+- [x] Money in decimal gold with denominations
+- [x] Relationships: -50 to 100 scale, blurbs, history log, relationship panel
 
 **Memory and wiki**
-- [ ] Chapters (20 messages), arcs, saga; detail levels; "context is full / Summarize now"
-- [ ] Archivist (wiki updates every N replies), continuity checks and ideas, keywords, titles, recall
-- [ ] Wiki screens: characters (known / hidden), side characters, places, log, menu; memory banks
-- [ ] Pause background jobs; per-job model choice
+- [x] Chapters (20 messages), arcs, saga; detail levels; "context is full / Summarize now"
+- [x] Archivist (wiki updates every N replies), continuity checks and ideas, keywords, titles, recall
+- [x] Wiki screens: characters (known / hidden), side characters, places, log, menu; memory banks
+- [x] Pause background jobs; per-job model choice
 
 **Settings (per playthrough)**
-- [ ] Narrator model, reply length, standing rule, guidance for next reply, Continue-may-act, pause jobs, archivist every N, checks every N
+- [x] Narrator model, reply length, standing rule, guidance for next reply, Continue-may-act, pause jobs, archivist every N, checks every N
 
 **Narrator prompt (unchanged wording)**
-- [ ] Shared rules: basic rules, output format, house style (endings, voice, soul, payoffs, aha moments, pet phrases), safety rule
-- [ ] Each story's guideline, cast, keywords, places, stats and levels, INFO template, style samples, memory sections
+- [x] Shared rules: basic rules, output format, house style (endings, voice, soul, payoffs, aha moments, pet phrases), safety rule
+- [x] Each story's guideline, cast, keywords, places, stats and levels, INFO template, style samples, memory sections
 
 **Change cards**
-- [ ] All card types: story edits, transcript import, stat, rel, canon, edit, delete-one, delete-from, replace-lines, review-lines, settings, threads
+- [x] All card types: story edits, transcript import, stat, rel, canon, edit, delete-one, delete-from, replace-lines, review-lines, settings, threads
+
+## Status (Dec 20)
+
+All checklist items carried over unchanged and pass the automated checks with a stand-in Gemini. Done beyond the original plan:
+- Settings → Gemini: key test, model lists from your key, narrator and background models, safety level, thinking level (light / deep), last-reply tokens and cost estimate, monthly estimate.
+- Settings → From Claude: encrypted deliveries (stories, change cards) from `changes/`, loaded automatically on open.
+- Settings → Backup: whole-app backup and restore; restore also accepts the old app's per-story move files.
+- Old app: Settings → Move to the new app (one file per story, or Send everything to Claude).
+- Update bar when a new version of the app has downloaded.
+Still only testable by you: real Gemini replies.
 
 ## 5. Phases
 

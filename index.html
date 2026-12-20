@@ -455,6 +455,20 @@ body.playing .tbl .tr{border-color:#2e2e33}
 <script src="js/bundles.js"></script>
 <script src="js/wikiui.js"></script>
 <script src="js/app.js"></script>
-<script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  /* a new version finished downloading: offer to switch now (never mid-reply) */
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || document.getElementById('updBar')) return;
+    const b = document.createElement('div'); b.id = 'updBar';
+    b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 84px);z-index:9999;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:16px;background:#2a2140;color:#fff;font:600 14px Inter,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    b.innerHTML = '<span>A new version of the app is ready.</span><button style="border:0;border-radius:999px;padding:8px 14px;font:700 14px Inter,system-ui,sans-serif;background:linear-gradient(90deg,#ec4899,#8b5cf6);color:#fff">Update</button>';
+    b.querySelector('button').onclick = () => { if (typeof P !== 'undefined' && P.busy) return; location.reload(); };
+    document.body.appendChild(b);
+  });
+}
+</script>
 </body>
 </html>
