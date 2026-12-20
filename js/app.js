@@ -145,6 +145,7 @@ async function renderSettings() {
   const st = await Store.get('selftest').catch(() => null);
   view().innerHTML = `${storageBanner()}
   ${geminiCard()}
+  ${claudeCard()}
   ${backupCard()}
   <div class="sec-h" style="margin-top:26px">${ICON.db} Storage</div>
   <div class="card glow">
@@ -174,7 +175,7 @@ async function renderSettings() {
   <div class="sec-h" style="margin-top:26px">${ICON.pulse} Error log</div>
   <div class="card">${Diag.errors.length ? `<div class="log">${esc(Diag.errors.map((e) => `${e.at}  [${e.where}] ${e.msg}`).join('\n'))}</div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>`;
   $('#runTest')?.addEventListener('click', runSelfTest);
-  bindGemini(); bindBackup();
+  bindGemini(); bindClaude(); bindBackup();
 }
 
 /* ---------- Settings → Gemini ---------- */
@@ -224,6 +225,25 @@ function bindGemini() {
   $('#gSafe').onchange = (e) => PLATFORM.saveCfg({ safety: e.target.value });
 }
 
+/* ---------- Settings → From Claude ---------- */
+function claudeCard() {
+  const has = !!PLATFORM.cfg().passphrase;
+  return `<div class="sec-h" style="margin-top:26px">${ICON.chat} From Claude</div>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Stories, transcripts and change cards that Claude sends arrive here automatically, locked with a passphrase Claude gives you in chat.</p>
+    <label class="field"><span>Passphrase</span><input id="cpPass" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved' : 'Type the passphrase from Claude'}"></label>
+    <div class="row"><button class="btn primary" id="cpSave">${ICON.key} ${has ? 'Replace' : 'Save'}</button><button class="btn ghost" id="cpCheck">${ICON.pulse} Check now</button></div>
+    <div id="cpOut" class="faint" style="margin:10px 2px 0;font-size:14px">Checking…</div>
+  </div>`;
+}
+async function bindClaude() {
+  const out = $('#cpOut');
+  const show = async () => { const [all, done] = await Promise.all([Bundles.list(), Bundles.applied()]); const wait = all.filter((b) => !done.includes(b.id)); out.textContent = all.length ? `${done.filter((id) => all.some((b) => b.id === id)).length} added · ${wait.length} waiting${wait.length ? ': ' + wait.map((b) => b.title || b.id).join(', ') : ''}` : 'Nothing from Claude yet.'; };
+  $('#cpSave').onclick = async () => { const v = $('#cpPass').value.trim(); if (!v) return toast('Type the passphrase first.'); await PLATFORM.saveCfg({ passphrase: v }); $('#cpPass').value = ''; await Bundles.run(); renderSettings(); };
+  $('#cpCheck').onclick = async () => { await Bundles.run(); renderSettings(); };
+  show();
+}
+
 /* ---------- Settings → Backup ---------- */
 function backupCard() {
   return `<div class="sec-h" style="margin-top:26px">${ICON.shield} Backup</div>
@@ -240,28 +260,33 @@ async function importRecords(pack, out) {
   const clash = st.some((x) => Lib.card(x.id)) || pl.some((x) => Lib.index.plays.some((y) => y.id === x.id));
   if (!(await dialog({ title: `Add ${st.map((x) => x.title).join(', ') || 'this story'}?`, body: `${c.playthroughs ?? pl.length} playthroughs, ${c.messages ?? '?'} messages and ${Object.keys(pack.blobs || {}).length} pictures.${clash ? ' A copy already on this device will be replaced.' : ''}`, ok: 'Add' }))) { out.textContent = ''; return; }
   try {
-    const bids = Object.keys(pack.blobs || {}); let i = 0;
-    for (const id of bids) {
-      const x = pack.blobs[id], bin = atob(x.data), u8 = new Uint8Array(bin.length);
-      for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
-      await PLATFORM.putBlob(id, new Blob([u8], { type: x.type || 'image/webp' }));
-      if (++i % 10 === 0) out.textContent = `Adding pictures ${i} / ${bids.length}…`;
-    }
-    const keys = Object.keys(pack.records || {}); i = 0;
-    for (const k of keys) {
-      if (k === 'cmds') { const mine = (await Store.get('cmds').catch(() => null)) || []; const add = (pack.records.cmds || []).filter((x) => !mine.some((y) => (y.id || y.name) === (x.id || x.name))); await Store.put('cmds', [...mine, ...add]); continue; }
-      Store.forget(k); await Store.put(k, pack.records[k]);
-      if (++i % 10 === 0) out.textContent = `Adding records ${i} / ${keys.length}…`;
-    }
-    for (const x of st) { const j = Lib.index.stories.findIndex((y) => y.id === x.id); if (j >= 0) Lib.index.stories[j] = x; else Lib.index.stories.push(x); }
-    for (const x of pl) { const j = Lib.index.plays.findIndex((y) => y.id === x.id); if (j >= 0) Lib.index.plays[j] = x; else Lib.index.plays.push(x); }
-    await Lib.saveIndex(); await Store.flush();
-    let msgs = 0; for (const x of pl) { const m = await Store.get('pm-' + x.id).catch(() => null); msgs += (m && m.msgCount) || 0; }
-    const okP = bids.every((id) => PLATFORM.blobUrl(id));
-    const good = (c.messages == null || msgs === c.messages) && okP;
-    out.textContent = `${good ? 'Done' : 'Finished with differences'}: ${pl.length} playthroughs, ${msgs} messages${c.messages != null && msgs !== c.messages ? ` (the file said ${c.messages})` : ''}, ${bids.length} pictures.`;
-    toast(good ? 'Story added' : 'Added, but some counts differ. See Settings → Backup.', 5000);
+    const r = await addRecords(pack, (t) => { out.textContent = t; });
+    out.textContent = r.text; toast(r.good ? 'Story added' : 'Added, but some counts differ. See Settings → Backup.', 5000);
   } catch (e) { Diag.error('import.records', e); out.textContent = 'Could not add it: ' + (e.message || e); }
+}
+async function addRecords(pack, say) {
+  const st = (pack.index && pack.index.stories) || [], pl = (pack.index && pack.index.plays) || [];
+  const c = pack.counts || {};
+  const bids = Object.keys(pack.blobs || {}); let i = 0;
+  for (const id of bids) {
+    const x = pack.blobs[id], bin = atob(x.data), u8 = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+    await PLATFORM.putBlob(id, new Blob([u8], { type: x.type || 'image/webp' }));
+    if (++i % 10 === 0) say(`Adding pictures ${i} / ${bids.length}…`);
+  }
+  const keys = Object.keys(pack.records || {}); i = 0;
+  for (const k of keys) {
+    if (k === 'cmds') { const mine = (await Store.get('cmds').catch(() => null)) || []; const add = (pack.records.cmds || []).filter((x) => !mine.some((y) => (y.id || y.name) === (x.id || x.name))); await Store.put('cmds', [...mine, ...add]); continue; }
+    Store.forget(k); await Store.put(k, pack.records[k]);
+    if (++i % 10 === 0) say(`Adding records ${i} / ${keys.length}…`);
+  }
+  for (const x of st) { const j = Lib.index.stories.findIndex((y) => y.id === x.id); if (j >= 0) Lib.index.stories[j] = x; else Lib.index.stories.push(x); }
+  for (const x of pl) { const j = Lib.index.plays.findIndex((y) => y.id === x.id); if (j >= 0) Lib.index.plays[j] = x; else Lib.index.plays.push(x); }
+  await Lib.saveIndex(); await Store.flush();
+  let msgs = 0; for (const x of pl) { const m = await Store.get('pm-' + x.id).catch(() => null); msgs += (m && m.msgCount) || 0; }
+  const okP = bids.every((id) => PLATFORM.blobUrl(id));
+  const good = (c.messages == null || msgs === c.messages) && okP;
+  return { good, msgs, pictures: bids.length, text: `${good ? 'Done' : 'Finished with differences'}: ${pl.length} playthroughs, ${msgs} messages${c.messages != null && msgs !== c.messages ? ` (the file said ${c.messages})` : ''}, ${bids.length} pictures.` };
 }
 function bindBackup() {
   const out = $('#bkOut');
@@ -348,5 +373,6 @@ async function boot() {
   render();
   if (!ok) view().insertAdjacentHTML('afterbegin', `<div class="banner">The library didn't open cleanly. Details are in Settings → Error log.</div>`);
   Diag.finish(ok);
+  if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → From Claude.`, 7000); }).catch((e) => Diag.error('bundles', e));
 }
 boot();

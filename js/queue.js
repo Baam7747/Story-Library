@@ -10,6 +10,13 @@
 const Q = { items: [], loaded: false };
 async function loadQueue() { Q.items = (await Store.get('claudeq').catch(() => null)) || []; Q.loaded = true; return Q.items; }
 async function saveQueue() { await Store.put('claudeq', Q.items); }
+/* a change's big payload: carried inside the item (data) when it came in a bundle from Claude, else a file link */
+async function qPayload(it, what) {
+  if (it.data !== undefined) return typeof it.data === 'string' ? safeJson(it.data) : it.data;
+  if (!/^\/_blob\/[a-z0-9]+$/i.test(it.url || '')) throw new Error('That ' + what + ' link is not valid.');
+  const r = await fetch(it.url); if (!r.ok) throw new Error('Could not read the ' + what + ' (' + r.status + ').');
+  return safeJson(await r.text());
+}
 const qNorm = (s) => String(s || '').replace(/\[\[(?:img|place)[^\]]*\]\]/g, '').replace(/[┃｢｣「」｜*"“”]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 
 function queueHtml(items, here) {
@@ -93,9 +100,7 @@ async function onQueueClick(e) {
    First time: a new playthrough. Later: the same playthrough is brought up to date, as long as it
    hasn't been played here since (then nothing is overwritten). */
 async function applyTranscript(it, onProgress) {
-  if (!/^\/_blob\/[a-z0-9]+$/i.test(it.url || '')) throw new Error('That transcript link is not valid.');
-  const res = await fetch(it.url); if (!res.ok) throw new Error('Could not read the transcript (' + res.status + ').');
-  const t = safeJson(await res.text());
+  const t = await qPayload(it, 'transcript');
   if (!t || !Array.isArray(t.msgs) || !t.msgs.length) throw new Error('The transcript has no messages.');
   const story = await Lib.loadStory(it.story || t.story); if (!story) throw new Error('Import the story first.');
   const card = Lib.index.plays.find((x) => x.importKey === t.key && x.storyId === story.id);
@@ -180,10 +185,8 @@ async function applyStoryEdits(it) {
   if (!s) throw new Error('That story is not in your library.');
   const prev = clone(s);
   let edits = it.edits || [];
-  if (it.url) {   // big edits live in a file
-    if (!/^\/_blob\/[a-z0-9]+$/i.test(it.url)) throw new Error('That change file link is not valid.');
-    const r = await fetch(it.url); if (!r.ok) throw new Error('Could not read the change file (' + r.status + ').');
-    edits = safeJson(await r.text()) || [];
+  if (it.url || it.data !== undefined) {   // big edits live in a file
+    edits = (await qPayload(it, 'change file')) || [];
   }
   for (const e of edits) {
     if ('set' in e) { setPath(s, e.path, clone(e.set)); continue; }
@@ -200,9 +203,7 @@ async function applyStoryEdits(it) {
 }
 /* reads the old app's save file and puts its unfinished story threads in an always-on Keyword Book entry */
 async function applyThreads(it) {
-  if (!/^\/_blob\/[a-z0-9]+$/i.test(it.url || '')) throw new Error('That save file link is not valid.');
-  const r = await fetch(it.url); if (!r.ok) throw new Error('Could not read the old save (' + r.status + ').');
-  const save = safeJson(await r.text());
+  const save = await qPayload(it, 'old save');
   const threads = (save?.story?.threads || save?.threads || []).filter((t) => t && t.title && !/^(done|resolved|closed|complete|completed|dropped)$/i.test(t.status || ''));
   if (!threads.length) throw new Error('The old save has no open storylines.');
   const s = await Lib.loadStory(it.story); if (!s) throw new Error('That story is not in your library.');
