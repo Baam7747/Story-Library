@@ -279,11 +279,11 @@ h4.sect{margin:16px 0 8px;font-size:13px;letter-spacing:.04em;text-transform:upp
 
 <style>
 /* app frame */
-#app{min-height:100%;display:flex;flex-direction:column;padding-top:var(--top)}
+#app{min-height:100%;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:10px 16px;background:linear-gradient(180deg,rgba(12,10,26,.96),rgba(12,10,26,.82));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 /* iPhone/iPad: Claude's header overlaps the top of the frame */
 @supports (-webkit-touch-callout:none){:root{--ios:0px}}
-.topbar{padding-top:calc(10px + var(--ios))}
+.topbar{padding-top:calc(10px + var(--ios) + var(--top))}
 .brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:20px}
 .brand i{width:30px;height:30px;border-radius:10px;background:var(--grad);display:grid;place-items:center;font-style:normal;font-size:16px;box-shadow:0 6px 18px -6px rgba(244,114,182,.9)}
 .topbar .title{font-weight:900;font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
