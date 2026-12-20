@@ -233,6 +233,36 @@ function backupCard() {
     <div id="bkOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
   </div>`;
 }
+/* a story moved from the Claude version of the app: records saved through Store, index cards merged */
+async function importRecords(pack, out) {
+  const st = (pack.index && pack.index.stories) || [], pl = (pack.index && pack.index.plays) || [];
+  const c = pack.counts || {};
+  const clash = st.some((x) => Lib.card(x.id)) || pl.some((x) => Lib.index.plays.some((y) => y.id === x.id));
+  if (!(await dialog({ title: `Add ${st.map((x) => x.title).join(', ') || 'this story'}?`, body: `${c.playthroughs ?? pl.length} playthroughs, ${c.messages ?? '?'} messages and ${Object.keys(pack.blobs || {}).length} pictures.${clash ? ' A copy already on this device will be replaced.' : ''}`, ok: 'Add' }))) { out.textContent = ''; return; }
+  try {
+    const bids = Object.keys(pack.blobs || {}); let i = 0;
+    for (const id of bids) {
+      const x = pack.blobs[id], bin = atob(x.data), u8 = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+      await PLATFORM.putBlob(id, new Blob([u8], { type: x.type || 'image/webp' }));
+      if (++i % 10 === 0) out.textContent = `Adding pictures ${i} / ${bids.length}…`;
+    }
+    const keys = Object.keys(pack.records || {}); i = 0;
+    for (const k of keys) {
+      if (k === 'cmds') { const mine = (await Store.get('cmds').catch(() => null)) || []; const add = (pack.records.cmds || []).filter((x) => !mine.some((y) => (y.id || y.name) === (x.id || x.name))); await Store.put('cmds', [...mine, ...add]); continue; }
+      Store.forget(k); await Store.put(k, pack.records[k]);
+      if (++i % 10 === 0) out.textContent = `Adding records ${i} / ${keys.length}…`;
+    }
+    for (const x of st) { const j = Lib.index.stories.findIndex((y) => y.id === x.id); if (j >= 0) Lib.index.stories[j] = x; else Lib.index.stories.push(x); }
+    for (const x of pl) { const j = Lib.index.plays.findIndex((y) => y.id === x.id); if (j >= 0) Lib.index.plays[j] = x; else Lib.index.plays.push(x); }
+    await Lib.saveIndex(); await Store.flush();
+    let msgs = 0; for (const x of pl) { const m = await Store.get('pm-' + x.id).catch(() => null); msgs += (m && m.msgCount) || 0; }
+    const okP = bids.every((id) => PLATFORM.blobUrl(id));
+    const good = (c.messages == null || msgs === c.messages) && okP;
+    out.textContent = `${good ? 'Done' : 'Finished with differences'}: ${pl.length} playthroughs, ${msgs} messages${c.messages != null && msgs !== c.messages ? ` (the file said ${c.messages})` : ''}, ${bids.length} pictures.`;
+    toast(good ? 'Story added' : 'Added, but some counts differ. See Settings → Backup.', 5000);
+  } catch (e) { Diag.error('import.records', e); out.textContent = 'Could not add it: ' + (e.message || e); }
+}
 function bindBackup() {
   const out = $('#bkOut');
   $('#bkSave').onclick = async () => {
@@ -251,6 +281,7 @@ function bindBackup() {
     try {
       out.textContent = 'Reading file…';
       const pack = JSON.parse(await f.text());
+      if (pack && pack.kind === 'records') return importRecords(pack, out);
       const n = Object.keys(pack.docs || {}).length;
       if (!(await dialog({ title: 'Restore this backup?', body: `${n} records and ${Object.keys(pack.blobs || {}).length} pictures. Anything with the same name on this device is replaced by the backup's copy.`, ok: 'Restore' }))) { out.textContent = ''; return; }
       const r = await PLATFORM.importAll(pack, (i, t) => { out.textContent = `Restoring pictures ${i} / ${t}…`; });
