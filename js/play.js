@@ -547,6 +547,18 @@ async function narrate(cont = false, extra = '') {
   renderFeed(false);   // stay where the player is reading
   afterReply();
   if (!nm.partial && nm.text) afterReplyJobs(prevDate).catch((e) => Diag.error('jobs', e));
+  if (!nm.partial && nm.text && !(nm.choices || []).length) fillChoices(nm).catch((e) => Diag.error('choices', e));
+}
+/* the narrator sometimes forgets its CHOICES block: write the three suggestions separately (OOC does this as its own step too) */
+async function fillChoices(nm) {
+  const me = persona(), name = me?.name || 'the player';
+  const recent = P.msgs.slice(-3).map((m) => `${m.role === 'player' ? name + ' (player)' : 'Narrator'}: ${String(narrProse(m.text || '', false)).slice(-2500)}`).join('\n\n');
+  const out = await sample.json([{ role: 'user', content: `Story so far (latest turns):\n${recent}\n\nWrite three replies ${name}'s player could send next. Each is first person, starting with "I", a short action of one clause (under about 12 words), then " || " and one or two sentences of what ${name} says, no quote marks. Make them clearly different: (1) composed or practical, (2) warm or personal, (3) bold or teasing. Never speak for other characters.\nReturn JSON: {"choices":["I ... || ...","I ... || ...","I ... || ..."]}` }], { model: 'job' });
+  const ch = (out && Array.isArray(out.choices) ? out.choices : []).map((c) => String(c).trim()).filter(Boolean).slice(0, 3);
+  if (!ch.length || P.msgs[P.msgs.length - 1] !== nm) return;
+  nm.choices = ch; P.p.choices = ch;
+  try { await PlayStore.saveBlockOf(P.base + P.msgs.length - 1); await PlayStore.saveMeta(); } catch (_) {}
+  renderFeed(false);
 }
 async function retryReply(extra = '') {
   if (P.busy) return;
