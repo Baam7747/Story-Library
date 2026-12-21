@@ -105,7 +105,7 @@ const PLATFORM = (() => {
   function thinkingFor(model, light) {
     const want = light ? 'off' : (cfg.thinking || 'low');
     const v = (model.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1];
-    const n = v ? parseFloat(v) : 0;
+    const n = v ? parseFloat(v) : (/^gemini-(?!pro-latest|flash)[a-z]/.test(model) || /gemini-(pro|flash)-latest/.test(model) ? 4 : 0); /* named models like gemini-helium are Gemini 4+ */
     if (n >= 3) return { thinkingLevel: want === 'default' ? 'high' : 'low' };
     if (n >= 2.5) { if (want === 'default') return { thinkingBudget: -1 }; if (want === 'off' && !/pro/.test(model)) return { thinkingBudget: 0 }; return { thinkingBudget: /pro/.test(model) ? 128 : 1024 }; }
     return null;
@@ -226,7 +226,7 @@ const PLATFORM = (() => {
   /* rough cost estimate, US$ per million tokens (input, output); thinking counts as output.
      Prices change: this is a guide, not a bill. */
   const PRICES = [
-    [/gemini-4-hydrogen/, 1.5, 7.5], [/gemini-4-neon/, 3, 15], [/gemini-4-(carbon|argon)/, 4, 20],
+    [/gemini-(4-)?(hydrogen|helium)/, 1.5, 7.5], [/gemini-4-neon/, 3, 15], [/gemini-4-(carbon|argon)/, 4, 20],
     [/gemini-3\.\d+-pro|gemini-3-pro/, 2, 12], [/gemini-2\.5-pro/, 1.25, 10],
     [/flash-lite/, 0.3, 2.5], [/gemini-3\.5-flash/, 1.5, 9], [/gemini-3\.[6-9]-flash/, 0.75, 3.75],
     [/gemini-3-flash|gemini-3\.[0-4]-flash/, 0.5, 3], [/gemini-2\.5-flash/, 0.3, 2.5]
