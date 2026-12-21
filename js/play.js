@@ -547,12 +547,13 @@ async function narrate(cont = false, extra = '') {
   renderFeed(false);   // stay where the player is reading
   afterReply();
   if (!nm.partial && nm.text) afterReplyJobs(prevDate).catch((e) => Diag.error('jobs', e));
-  if (!nm.partial && nm.text && !(nm.choices || []).length) fillChoices(nm).catch((e) => Diag.error('choices', e));
+  if (!nm.partial && nm.text && !(nm.choices || []).length && !nm._chTried) { nm._chTried = true; fillChoices(nm).catch((e) => Diag.error('choices', e)); }
 }
 /* the narrator sometimes forgets its CHOICES block: write the three suggestions separately (OOC does this as its own step too) */
 async function fillChoices(nm) {
   const me = persona(), name = me?.name || 'the player';
   const recent = P.msgs.slice(-3).map((m) => `${m.role === 'player' ? name + ' (player)' : 'Narrator'}: ${String(narrProse(m.text || '', false)).slice(-2500)}`).join('\n\n');
+  const sample = await getSample(); if (!sample || !sample.json) return;
   const out = await sample.json([{ role: 'user', content: `Story so far (latest turns):\n${recent}\n\nWrite three replies ${name}'s player could send next. Each is first person, starting with "I", a short action of one clause (under about 12 words), then " || " and one or two sentences of what ${name} says, no quote marks. Make them clearly different: (1) composed or practical, (2) warm or personal, (3) bold or teasing. Never speak for other characters.\nReturn JSON: {"choices":["I ... || ...","I ... || ...","I ... || ..."]}` }], { model: 'job' });
   const ch = (out && Array.isArray(out.choices) ? out.choices : []).map((c) => String(c).trim()).filter(Boolean).slice(0, 3);
   if (!ch.length || P.msgs[P.msgs.length - 1] !== nm) return;
@@ -782,6 +783,9 @@ function renderFeed(stick) {
   const chips = $('#chips');
   const lastM = P.msgs[P.msgs.length - 1];
   const isAside = lastM && (lastM.role === 'ooc' || lastM.role === 'ooc-reply');
+  if (lastM && lastM.role === 'narrator' && !lastM.partial && !P.busy && lastM.text && !(P.p.choices || []).length && !(lastM.choices || []).length && !lastM._chTried) {
+    lastM._chTried = true; fillChoices(lastM).catch((e) => Diag.error('choices', e));   // also covers replies saved before this existed
+  }
   chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><div class="cbody"><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div></div>`; }).join('');
   const send = $('#sendBtn');
   sendLook();
