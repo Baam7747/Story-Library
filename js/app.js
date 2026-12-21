@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.37';
+const APP_VERSION = '1.10.38';
 const view = () => $('#view');
 let route = 'library';
 
@@ -351,8 +351,9 @@ const Cloud = (() => {
   }
   const DOCP = 'save/docs/';
   const SKIP = (k) => /\/o-cx-/.test(k) || /diag-err$/.test(k);   // last prompts and the error log belong to this device
-  const pathOf = (k) => DOCP + k.split('/').map(encodeURIComponent).join('/');
-  const keyOf = (p) => p.slice(DOCP.length).split('/').map(decodeURIComponent).join('/');
+  // one flat file per record: a record can be both 'x' and the folder of its parts 'x/c/…', which git can't store as paths
+  const pathOf = (k) => DOCP + encodeURIComponent(k);
+  const keyOf = (p) => decodeURIComponent(p.slice(DOCP.length));
   const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
   async function gitSha(text) {   // the id git gives a file, so unchanged records are spotted without downloading them
     const b = new TextEncoder().encode(text), hd = new TextEncoder().encode(`blob ${b.length}\0`);
