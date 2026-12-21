@@ -415,9 +415,14 @@ function buildPrompt(history, cont, extra, ooc) {
   const head = system + '\n\n' + live;
   const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration as plain paragraphs and dialogue as 💬 Name | "…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
   const turns = [{ role: 'user', content: '(The story so far.)' }];
+  const tailN = new Set(history.filter((m) => m.role === 'narrator').slice(-2));   // its own last blocks, as a reminder of the format
   for (const m of history) {
     const role = m.role === 'player' ? 'user' : 'assistant';
-    const text = m.role === 'narrator' ? toOOC(narrProse(m.text, false)) : String(m.text || '');
+    let text = m.role === 'narrator' ? toOOC(narrProse(m.text, false)) : String(m.text || '');
+    if (m.role === 'narrator' && tailN.has(m) && m.st) {
+      const st = {}; for (const k of STATUS_KEEP) if (m.st[k] !== undefined) st[k] = m.st[k];
+      text += `\n\n<<<STATUS>>>\n${JSON.stringify(st)}${(m.choices || []).length ? '\n<<<CHOICES>>>\n' + m.choices.join('\n') : ''}`;
+    }
     if (!text.trim()) continue;
     const last = turns[turns.length - 1];
     if (last.role === role) last.content += '\n\n' + text; else turns.push({ role, content: text });
@@ -524,14 +529,8 @@ async function narrate(cont = false, extra = '') {
     await typerDrain();   // let the reveal finish before the final render
     nm.text = prose; delete nm.raw; delete nm.partial;
     if (res.truncated) nm.partial = true;
-    if (status && typeof status === 'object') {
-      const keep = {}; for (const k of STATUS_KEEP) if (status[k] !== undefined) keep[k] = status[k];
-      P.p.status = { ...(P.p.status || {}), ...keep };
-      const d = applyChanges(status, idx);
-      if (d) nm.d = d;
-      const extra = {}; for (const k of Object.keys(status)) if (!STATUS_KEEP.includes(k) && !['rel', 'relationships', 'stats', 'skills', 'items'].includes(k)) extra[k] = status[k];
-      if (Object.keys(extra).length) nm.x = extra;   // story-specific STATUS fields
-    }
+    if (status && typeof status === 'object') applyStatus(nm, status, idx);
+    else if (!res.truncated) nm.noStatus = true;
     nm.st = clone(P.p.status);
     nm.choices = choices; P.p.choices = choices;
     if (usedGuidance && P.p.settings.guidance === usedGuidance) P.p.settings.guidance = '';
@@ -552,7 +551,49 @@ async function narrate(cont = false, extra = '') {
   renderFeed(false);   // stay where the player is reading
   afterReply();
   if (!nm.partial && nm.text) afterReplyJobs(prevDate).catch((e) => Diag.error('jobs', e));
+  if (!nm.partial && nm.text && nm.noStatus) fillStatus(nm).catch((e) => Diag.error('status', e));
   if (!nm.partial && nm.text && !(nm.choices || []).length && !nm._chTried) { nm._chTried = true; fillChoices(nm).catch((e) => Diag.error('choices', e)); }
+}
+function applyStatus(nm, status, idx) {
+  const keep = {}; for (const k of STATUS_KEEP) if (status[k] !== undefined) keep[k] = status[k];
+  P.p.status = { ...(P.p.status || {}), ...keep };
+  const d = applyChanges(status, idx);
+  if (d) nm.d = d;
+  const extra = {}; for (const k of Object.keys(status)) if (!STATUS_KEEP.includes(k) && !['rel', 'relationships', 'stats', 'skills', 'items'].includes(k)) extra[k] = status[k];
+  if (Object.keys(extra).length) nm.x = extra;   // story-specific STATUS fields
+}
+/* the narrator sometimes leaves off its STATUS block (time, place, HP/Mana, money, relationships):
+   the background model reads the reply and writes it, like OOC's separate status step */
+async function fillStatus(nm) {
+  const sample = await getSample(); if (!sample || !sample.json) return;
+  const idx = P.base + P.msgs.indexOf(nm); if (idx < P.base) return;
+  const me = persona(), name = me?.name || 'the player';
+  const prev = P.msgs[P.msgs.indexOf(nm) - 1];
+  const sheet = sheetText(sheetFor('player')) || '';
+  const q = `You keep the bookkeeping for an interactive story. The narrator just wrote the scene below but forgot its STATUS block. Write it.
+
+CURRENT STATE BEFORE THIS SCENE (JSON):
+${JSON.stringify(P.p.status || {})}
+
+${name.toUpperCase()}'S SHEET BEFORE THIS SCENE:
+${sheet.slice(0, 6000)}
+
+CAST IDS: ${P.story.cast.map((c) => c.id + ' = ' + c.name).join(', ')}
+
+THE PLAYER'S MESSAGE:
+${String(prev?.text || '').slice(0, 2000)}
+
+THE SCENE:
+${String(nm.text || '').slice(0, 9000)}
+
+Return one JSON object with the scene's end state: ${STATUS_KEEP.map((k) => '"' + k + '"').join(', ')} in the same shapes as the current state (advance the time realistically; update location, event, schedule and who is present).
+${changeFormat()}
+Only record changes the scene actually shows. HP and Mana: spells, skills and exertion spend Mana, wounds cost HP, sized to the effort; small everyday actions cost nothing. Return JSON only.`;
+  const out = await sample.json([{ role: 'user', content: q }], { model: 'job' });
+  if (!out || typeof out !== 'object' || Array.isArray(out) || !P.msgs.includes(nm) || P.msgs[P.msgs.length - 1] !== nm) return;
+  applyStatus(nm, out, idx); nm.st = clone(P.p.status); delete nm.noStatus;
+  try { await PlayStore.saveBlockOf(idx); await PlayStore.saveMeta(); } catch (_) {}
+  renderFeed(false);
 }
 /* the narrator sometimes forgets its CHOICES block: write the three suggestions separately (OOC does this as its own step too) */
 async function fillChoices(nm) {

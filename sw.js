@@ -1,7 +1,7 @@
 /* Offline support: keeps a copy of the app on the phone so it opens without a connection.
    Online, app files always come fresh from the site (so updates show up on the next open);
    offline, the saved copy is used. Gemini requests always go to the network. */
-const CACHE = 'story-library-v1.10.33';
+const CACHE = 'story-library-v1.10.34';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './js/platform.js', './js/util.js', './js/diag.js', './js/store.js', './js/schema.js', './js/lib.js', './js/ui.js',
