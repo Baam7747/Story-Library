@@ -586,6 +586,10 @@ function renderPlay() {
     <button class="icon-btn send" id="sendBtn" aria-label="Send">${ICON.send}</button></div></div>
   </div>`;
   const say = $('#say');
+  const box = document.querySelector('.ooc-box');
+  const compact = () => box && box.classList.toggle('compact', document.activeElement !== say && !say.value.trim());
+  say.addEventListener('focus', compact); say.addEventListener('blur', () => setTimeout(compact, 150)); say.addEventListener('input', compact);
+  setTimeout(compact, 0);
   $('#starBtn').onclick = () => {   // like OOC's ✱: wrap the selection (or start) an *action*
     const a = say.selectionStart ?? say.value.length, b = say.selectionEnd ?? a, v = say.value;
     say.value = v.slice(0, a) + '*' + v.slice(a, b) + '*' + v.slice(b);
@@ -765,7 +769,7 @@ function renderFeed(stick) {
   const chips = $('#chips');
   const lastM = P.msgs[P.msgs.length - 1];
   const isAside = lastM && (lastM.role === 'ooc' || lastM.role === 'ooc-reply');
-  chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div>`; }).join('');
+  chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><div class="cbody"><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div></div>`; }).join('');
   const send = $('#sendBtn');
   sendLook();
   if (stick) requestAnimationFrame(() => { const v = document.getElementById('view'); v.scrollTo(0, v.scrollHeight); });

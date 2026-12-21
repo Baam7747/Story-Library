@@ -52,7 +52,7 @@ let openTools = null;
 function toolsHtml(m, abs) {
   const last = abs === total() - 1;
   const locked = (P.p.canon || []).some((c) => c.from === abs);
-  const b = (act, icon, label, cls = '') => `<button class="tbtn ${cls}" data-tool="${act}" data-i="${abs}">${icon}<span>${label}</span></button>`;
+  const b = (act, icon, label, cls = '') => `<button class="tbtn ${cls}" data-tool="${act}" data-i="${abs}" aria-label="${label}" title="${label}">${icon}</button>`;
   const items = [b('edit', ICON.edit, 'Edit')];
   if (m.role === 'narrator') {
     if (last && abs > 0) items.push(b('regen', ICON.spark, 'Regenerate'));
