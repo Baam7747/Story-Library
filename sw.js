@@ -1,7 +1,7 @@
 /* Offline support: keeps a copy of the app on the phone so it opens without a connection.
-   App files are served from the copy at once and refreshed in the background, so an update
-   shows up the next time the app is opened. Gemini requests always go to the network. */
-const CACHE = 'story-library-v1.9.0-b';
+   Online, app files always come fresh from the site (so updates show up on the next open);
+   offline, the saved copy is used. Gemini requests always go to the network. */
+const CACHE = 'story-library-v1.9.4';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './js/platform.js', './js/util.js', './js/diag.js', './js/store.js', './js/schema.js', './js/lib.js', './js/ui.js',
@@ -25,10 +25,20 @@ self.addEventListener('fetch', (e) => {
   const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (!sameOrigin && !fonts) return;
   e.respondWith(caches.open(CACHE).then(async (c) => {
-    const hit = await c.match(req, { ignoreSearch: sameOrigin });
-    const net = fetch(req).then((r) => { if (r && (r.ok || r.type === 'opaque')) c.put(req, r.clone()); return r; }).catch(() => null);
-    if (hit) { e.waitUntil(net); return hit; }
-    const r = await net;
+    if (sameOrigin) {   // network first, skipping the browser's HTTP cache; the saved copy only when offline
+      try {
+        const r = await fetch(req, { cache: 'no-cache' });
+        if (r && r.ok) c.put(req, r.clone());
+        return r;
+      } catch (_) {
+        const hit = await c.match(req, { ignoreSearch: true });
+        return hit || new Response('Offline', { status: 503, statusText: 'Offline' });
+      }
+    }
+    const hit = await c.match(req);
+    if (hit) return hit;
+    const r = await fetch(req).catch(() => null);
+    if (r && (r.ok || r.type === 'opaque')) c.put(req, r.clone());
     return r || new Response('Offline', { status: 503, statusText: 'Offline' });
   }));
 });
