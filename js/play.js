@@ -26,11 +26,11 @@ After the scene, output exactly these two blocks and nothing after them:
 <<<STATUS>>>
 {"date":"March 3, 2026","weekday":"Tuesday","time":"6:25 PM","location":"…","event":"…","schedule":[{"time":"11:00 PM","text":"…"}],"present":[{"name":"Full Name","emoji":"😳😊","state":"where they are · what they're doing"}]}
 <<<CHOICES>>>
-Action the player might take. || What they might say.
-Action the player might take. || What they might say.
-Action the player might take. || What they might say.
+I sigh and reach for my coin purse. || Forget the Mage Tower. You're staying with us for now.
+I step back to give her space. || You don't need to serve me.
+I lean in close, eyes cold. || The only way you're staying is if you prove you're not dead weight.
 STATUS: valid JSON on one line; keep the same date, time and location formats as the current state. present = characters physically in the scene (not the player), each with 2 emoji for their current mood toward the player. schedule = the next 1-2 upcoming items. The story's Guideline may ask for more STATUS fields; add them to the same JSON.
-CHOICES: exactly 3 lines, written in first person as the player would type them, "Action || Speech" with no quote marks: (1) composed or practical, (2) warm or personal, (3) bold or teasing.`;
+CHOICES: exactly 3 lines, each a reply the player could send, written exactly the way the player types: first person, starting with "I" ("I sigh and…", "I step back…"), a short action of one clause (under about 12 words), then " || " and one or two sentences of what they say, with no quote marks. Never imperative ("Head to…", "Tell her…") and never third person. Make the three clearly different: (1) composed or practical, (2) warm or personal, (3) bold or teasing. The examples above show the form only; never reuse their words.`;
 
 const LENGTHS = { short: '200-350 words, about 3-5 short paragraphs', medium: '350-600 words, usually 5-8 paragraphs of 3-6 sentences with 2-4 dialogue lines', long: '600-900 words, about 8-12 paragraphs' };
 /* the OOC narrator's shape, shared by every story (each story's Guideline adds its own flavor) */
