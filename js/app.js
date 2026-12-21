@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.27';
+const APP_VERSION = '1.10.28';
 const view = () => $('#view');
 let route = 'library';
 
@@ -284,15 +284,27 @@ const SYNC_KV = ['gemini', 'noMinimal'];
 const Cloud = (() => {
   const API = 'https://api.github.com';
   const conf = async () => (await PLATFORM.kvGet('cloud')) || {};
-  async function gh(c, path, opt = {}) {
-    const r = await fetch(`${API}/repos/${c.repo}${path}`, { ...opt, headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
+  let say0 = () => {};
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function gh(c, path, opt = {}, tries = 0) {
+    let r;
+    try { r = await fetch(`${API}/repos/${c.repo}${path}`, { ...opt, headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } }); }
+    catch (e) { if (tries < 3) { say0('Connection dropped, retrying…'); await wait(2000 * (tries + 1)); return gh(c, path, opt, tries + 1); } throw new Error('Could not reach GitHub (' + (e.message || e) + '). Check your connection and tap Save again; finished parts are kept.'); }
+    if ((r.status === 403 || r.status === 429) && tries < 4) {   // GitHub's rate limit: wait it out instead of failing
+      let m = ''; try { m = (await r.clone().json()).message || ''; } catch (_) {}
+      if (r.status === 429 || /rate limit/i.test(m) || r.headers.get('retry-after')) {
+        const sec = Math.min(90, +r.headers.get('retry-after') || 30 * (tries + 1));
+        say0(`GitHub asked us to slow down. Waiting ${sec} s…`); await wait(sec * 1000); return gh(c, path, opt, tries + 1);
+      }
+    }
+    if (r.status >= 500 && tries < 3) { await wait(3000 * (tries + 1)); return gh(c, path, opt, tries + 1); }
     if (r.status === 404 && opt.soft) return null;
     if (r.status === 409 && opt.soft) return null;   // empty repository
     if (!r.ok) {
       let m = ''; try { m = (await r.json()).message || ''; } catch (_) {}
       if (r.status === 401) throw new Error('GitHub did not accept the token. Make a new one and paste it in.');
       if (r.status === 404) throw new Error(`Can't see ${c.repo}. Check the name, and that the token was given access to it.`);
-      if (r.status === 403) throw new Error('The token is missing write access. Give it Contents: Read and write on this repository.');
+      if (r.status === 403) throw new Error(/rate limit/i.test(m) ? 'GitHub rate limit. Wait a few minutes and tap Save again; finished parts are kept.' : 'The token is missing write access. Give it Contents: Read and write on this repository.');
       throw new Error(`GitHub ${r.status}: ${m}`);
     }
     return r.status === 204 ? null : r.json();
@@ -332,6 +344,7 @@ const Cloud = (() => {
   const PACK = 8 * 1024 * 1024;
   const mb = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
   async function save(say, opts = {}) {
+    say0 = say;
     const c = await conf(); if (!c.repo || !c.token) throw new Error('Sign in first.');
     await Store.flush();
     say('Checking the cloud…');
@@ -380,6 +393,7 @@ const Cloud = (() => {
     return { c, h, meta, lib };
   }
   async function load({ c, h, meta, lib }, say) {
+    say0 = say;
     const miss = (meta.ids || []).filter((id) => !PLATFORM.blobUrl(id));
     const byPack = {}, single = [];
     for (const id of miss) { const m = meta.pics[id]; if (m && h.files[m.p]) (byPack[m.p] = byPack[m.p] || []).push(id); else if (h.files['save/pictures/' + id]) single.push(id); }
