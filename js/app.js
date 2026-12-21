@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.24';
+const APP_VERSION = '1.10.25';
 const view = () => $('#view');
 let route = 'library';
 
@@ -274,14 +274,8 @@ function backupCard() {
     <div class="keyrow"><button class="btn primary" id="bkSave">${ICON.doc} Save backup</button><button class="btn ghost" id="bkLoad">${ICON.plus} Restore</button></div>
     <div id="bkOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
   </div>
-  <div class="sec-h" style="margin-top:26px">${ICON.shield} Cloud save (GitHub)</div>
-  <div class="card">
-    <p class="muted" style="margin-top:0">Saves everything to a <b>private</b> GitHub repository, only when you tap Save. Load brings it back here or onto another device. Your Gemini key and this GitHub token are never uploaded.</p>
-    <label class="field"><span>Repository</span><input id="ghRepo" placeholder="Baam7747/story-saves" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-    <label class="field"><span>Access token</span><input id="ghTok" type="password" placeholder="github_pat_…" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-    <div class="keyrow"><button class="btn primary" id="ghSave">${ICON.doc} Save to GitHub</button><button class="btn ghost" id="ghLoad">${ICON.plus} Load</button></div>
-    <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
-  </div>`;
+  <div class="sec-h" style="margin-top:26px">${ICON.shield} Cloud save</div>
+  <div class="card" id="ghCard"></div>`;
 }
 
 /* ---------- Cloud save: one commit per save. save/library.json.gz holds every record; pictures are save/pictures/<id>, uploaded once ---------- */
@@ -313,7 +307,7 @@ const Cloud = (() => {
     const files = {}; for (const t of tree.tree || []) if (t.type === 'blob') files[t.path] = t.sha;
     return { sha: ref.object.sha, tree: commit.tree.sha, files };
   }
-  async function save(say) {
+  async function save(say, opts = {}) {
     const c = await conf(); if (!c.repo || !c.token) throw new Error('Fill in the repository and token first.');
     await Store.flush();
     say('Checking GitHub…');
@@ -322,6 +316,8 @@ const Cloud = (() => {
       await gh(c, '/contents/README.md', { method: 'PUT', body: JSON.stringify({ message: 'Start Story Library saves', content: btoa('Story Library cloud saves. Load them from the app: Settings, Cloud save.\n') }) });
       h = await head(c); if (!h) throw new Error('Could not start the repository.');
     }
+    let prev = null; try { prev = await loadLib(c, h); } catch (_) {}
+    if (prev && prev.at && prev.at > (c.sync || 0) + 1000 && !opts.force) { const e = new Error('newer'); e.newer = prev.at; throw e; }
     const docs = await PLATFORM.docsAll(), ids = await PLATFORM.blobIds();
     const types = {}, entries = [];
     const need = [];
@@ -335,18 +331,18 @@ const Cloud = (() => {
       say(`Uploading new pictures ${++n} / ${need.length}…`);
     }
     // picture types: keep earlier ones from the last save
-    let old = {}; try { old = (await loadLib(c, h)).types || {}; } catch (_) {}
+    const old = (prev && prev.types) || {};
     for (const id of ids) if (!types[id]) types[id] = old[id] || 'image/webp';
     say('Uploading stories and playthroughs…');
-    const lib = await zip(JSON.stringify({ app: 'story-library', format: 1, at: Date.now(), version: APP_VERSION, docs, pictures: ids, types }));
+    const at = Date.now();
+    const lib = await zip(JSON.stringify({ app: 'story-library', format: 1, at, version: APP_VERSION, docs, pictures: ids, types }));
     const lb = await gh(c, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: toB64(lib), encoding: 'base64' }) });
     entries.push({ path: 'save/library.json.gz', mode: '100644', type: 'blob', sha: lb.sha });
-    if (h.files['save/library.json.gz'] === lb.sha && !need.length) { await PLATFORM.kvPut('cloud', { ...c, last: Date.now() }); return 'Already up to date.'; }
     const tree = await gh(c, '/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: h.tree, tree: entries }) });
     const d = new Date();
     const cm = await gh(c, '/git/commits', { method: 'POST', body: JSON.stringify({ message: `Save ${d.toLocaleString()}`, tree: tree.sha, parents: [h.sha] }) });
     await gh(c, `/git/refs/heads/${c.branch || 'main'}`, { method: 'PATCH', body: JSON.stringify({ sha: cm.sha }) });
-    await PLATFORM.kvPut('cloud', { ...c, last: Date.now() });
+    await PLATFORM.kvPut('cloud', { ...c, last: at, sync: at });
     return `Saved: ${Object.keys(docs).length} records, ${ids.length} pictures (${need.length} new), ${Math.round(lib.length / 1024)} KB.`;
   }
   async function loadLib(c, h) {
@@ -364,35 +360,123 @@ const Cloud = (() => {
     }
     say('Restoring stories and playthroughs…');
     const r = await PLATFORM.importAll({ app: 'story-library', docs: lib.docs, blobs: {} });
+    await PLATFORM.kvPut('cloud', { ...(await conf()), sync: lib.at, last: lib.at });
     return `Loaded ${r.docs} records and ${miss.length} pictures.`;
   }
-  return { conf, save, peek, load };
+  /* login: {repo, token} locked with your password (PBKDF2 + AES-GCM) in login.json on the site, so any device can sign in */
+  const ITER = 600000;
+  const enc = new TextEncoder();
+  async function keyFrom(pw, salt) { const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+  const siteRepo = () => { const o = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split('/').filter(Boolean)[0]; return o && seg ? `${o[1]}/${seg}` : 'Baam7747/Story-Library'; };
+  async function makeLogin(repo, token, pw) {
+    const c = { repo, token };
+    await gh(c, '');   // check the token can see the save repository
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(pw, salt), enc.encode(JSON.stringify({ repo, token }))));
+    const file = JSON.stringify({ v: 1, iter: ITER, salt: toB64(salt), iv: toB64(iv), data: toB64(data) });
+    const site = { repo: siteRepo(), token };
+    const old = await gh(site, '/contents/login.json', { soft: true }).catch((e) => { throw new Error(`The token also needs Contents: Read and write on ${site.repo} (that is where the login is kept). ` + e.message); });
+    await gh(site, '/contents/login.json', { method: 'PUT', body: JSON.stringify({ message: 'Update login', content: btoa(file), ...(old && old.sha ? { sha: old.sha } : {}) }) });
+    await PLATFORM.kvPut('cloud', { ...(await conf()), repo, token });
+  }
+  async function signIn(pw) {
+    const r = await fetch('login.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('No login has been set up yet. Use "Set up login" first.');
+    const f = await r.json();
+    let out;
+    try { out = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(f.iv) }, await (async () => { const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: fromB64(f.salt), iterations: f.iter || ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']); })(), fromB64(f.data)))); }
+    catch (_) { throw new Error('Wrong password.'); }
+    await PLATFORM.kvPut('cloud', { ...(await conf()), repo: out.repo, token: out.token });
+    return out.repo;
+  }
+  async function signOut() { const c = await conf(); await PLATFORM.kvPut('cloud', { last: c.last, sync: c.sync }); }
+  return { conf, save, peek, load, makeLogin, signIn, signOut };
 })();
 function bindCloud() {
-  const out = $('#ghOut'); if (!out) return;
-  const say = (t) => { out.textContent = t; };
-  Cloud.conf().then((c) => { $('#ghRepo').value = c.repo || ''; if (c.token) $('#ghTok').placeholder = 'Saved (paste to replace)'; if (c.last) say('Last saved ' + new Date(c.last).toLocaleString()); });
-  const keep = async () => {
-    const c = await Cloud.conf(), repo = $('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), tok = $('#ghTok').value.trim();
-    await PLATFORM.kvPut('cloud', { ...c, repo, ...(tok ? { token: tok } : {}) }); $('#ghRepo').value = repo; $('#ghTok').value = ''; if (tok) $('#ghTok').placeholder = 'Saved (paste to replace)';
+  const card = $('#ghCard'); if (!card) return;
+  const inp = (id, ph, type = 'text') => `<input id="${id}" type="${type}" placeholder="${ph}" autocapitalize="off" autocorrect="off" spellcheck="false">`;
+  const draw = async () => {
+    const c = await Cloud.conf();
+    const when = c.last ? 'Last synced ' + new Date(c.last).toLocaleString() : 'Not synced on this device yet.';
+    card.innerHTML = c.token ? `
+      <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Load before you play on a device, Save when you stop. Nothing uploads unless you tap Save.</p>
+      <div class="keyrow"><button class="btn primary" id="ghSave">${ICON.doc} Save</button><button class="btn ghost" id="ghLoad">${ICON.plus} Load</button></div>
+      <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px">${esc(when)}</div>
+      <div class="keyrow" style="margin-top:12px"><button class="btn ghost" id="ghOutBtn">Sign out</button><button class="btn ghost" id="ghPwBtn">Change password</button></div>`
+    : `
+      <p class="muted" style="margin-top:0">Sign in to save your stories and playthroughs and pick them up on any device.</p>
+      <label class="field"><span>Password</span>${inp('ghPw', 'Your login password', 'password')}</label>
+      <div class="keyrow"><button class="btn primary" id="ghIn">Sign in</button></div>
+      <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
+      <details style="margin-top:14px"><summary class="faint">Set up login (first time only)</summary><div id="ghSetup"></div></details>`;
+    const out = $('#ghOut'), say = (t) => { out.textContent = t; };
+    const setup = $('#ghSetup') || null;
+    const setupForm = (host, cur) => {
+      host.innerHTML = `
+        <label class="field"><span>Save repository (private)</span>${inp('ghRepo', 'Baam7747/story-saves')}</label>
+        <label class="field"><span>GitHub token</span>${inp('ghTok', cur ? 'Leave empty to keep the current one' : 'github_pat_…', 'password')}</label>
+        <label class="field"><span>New password (10+ characters)</span>${inp('ghP1', '', 'password')}</label>
+        <label class="field"><span>Repeat password</span>${inp('ghP2', '', 'password')}</label>
+        <div class="keyrow"><button class="btn primary" id="ghMake">Save login</button></div>
+        <div id="ghMakeOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>`;
+      if (cur) $('#ghRepo').value = cur.repo || '';
+      $('#ghMake').onclick = async () => {
+        const mo = $('#ghMakeOut');
+        const repo = $('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), tok = $('#ghTok').value.trim() || (cur && cur.token) || '', p1 = $('#ghP1').value, p2 = $('#ghP2').value;
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return (mo.textContent = 'Repository should look like name/repo.');
+        if (!tok) return (mo.textContent = 'Paste the GitHub token.');
+        if (p1.length < 10) return (mo.textContent = 'Use at least 10 characters for the password.');
+        if (p1 !== p2) return (mo.textContent = "The passwords don't match.");
+        $('#ghMake').disabled = true; mo.textContent = 'Locking and saving the login…';
+        try { await Cloud.makeLogin(repo, tok, p1); toast('Login saved. Other devices can sign in in about a minute.'); draw(); }
+        catch (e) { Diag.error('cloud login', e); mo.textContent = 'Could not save the login: ' + (e.message || e); $('#ghMake').disabled = false; }
+      };
+    };
+    if (!c.token) {
+      setupForm(setup, null);
+      $('#ghIn').onclick = async () => {
+        const pw = $('#ghPw').value; if (!pw) return say('Type your password.');
+        $('#ghIn').disabled = true; say('Signing in…');
+        try {
+          const repo = await Cloud.signIn(pw); await draw();
+          const got = await Cloud.peek().catch(() => null);
+          if (got && (await dialog({ title: 'Signed in', body: `There is a save from ${new Date(got.lib.at).toLocaleString()} in ${repo}. Load it onto this device now? It replaces matching data here.`, ok: 'Load', cancel: 'Not now' }))) {
+            const s2 = (t) => { $('#ghOut').textContent = t; };
+            s2(await Cloud.load(got, s2) + ' Reopening…'); setTimeout(() => location.reload(), 900);
+          }
+        } catch (e) { Diag.error('cloud sign in', e); say(e.message || String(e)); $('#ghIn').disabled = false; }
+      };
+      return;
+    }
+    const busy = (on) => { $('#ghSave').disabled = on; $('#ghLoad').disabled = on; };
+    const doSave = async (force) => {
+      busy(true);
+      try { say(await Cloud.save(say, { force })); }
+      catch (e) {
+        if (e.newer) {
+          busy(false);
+          if (await dialog({ title: 'The cloud has a newer save', body: `Another device saved at ${new Date(e.newer).toLocaleString()}, after this device last synced. Saving now replaces that save with this device's data (GitHub keeps the old one in its history). Usually you want Load first.`, ok: 'Save anyway', cancel: 'Cancel', danger: true })) return doSave(true);
+          say('Not saved. Tap Load to get the newer save first.'); return;
+        }
+        Diag.error('cloud save', e); say('Save failed: ' + (e.message || e));
+      }
+      busy(false);
+    };
+    $('#ghSave').onclick = () => doSave(false);
+    $('#ghLoad').onclick = async () => {
+      busy(true);
+      try {
+        say('Checking the cloud…');
+        const got = await Cloud.peek();
+        if (!(await dialog({ title: 'Load the cloud save?', body: `Saved ${new Date(got.lib.at).toLocaleString()}: ${Object.keys(got.lib.docs).length} records, ${(got.lib.pictures || []).length} pictures. Anything with the same name on this device is replaced, so progress here that you haven't saved is lost.`, ok: 'Load' }))) { say(when); busy(false); return; }
+        say(await Cloud.load(got, say) + ' Reopening…');
+        setTimeout(() => location.reload(), 900);
+      } catch (e) { Diag.error('cloud load', e); say('Load failed: ' + (e.message || e)); busy(false); }
+    };
+    $('#ghOutBtn').onclick = async () => { if (await dialog({ title: 'Sign out on this device?', body: 'Your stories stay on this device. Sign in again with your password any time.', ok: 'Sign out' })) { await Cloud.signOut(); draw(); } };
+    $('#ghPwBtn').onclick = () => { const host = document.createElement('div'); $('#ghPwBtn').closest('.keyrow').after(host); $('#ghPwBtn').disabled = true; setupForm(host, c); };
   };
-  const busy = (on) => { $('#ghSave').disabled = on; $('#ghLoad').disabled = on; };
-  $('#ghSave').onclick = async () => {
-    busy(true);
-    try { await keep(); say(await Cloud.save(say)); } catch (e) { Diag.error('cloud save', e); say('Save failed: ' + (e.message || e)); }
-    busy(false);
-  };
-  $('#ghLoad').onclick = async () => {
-    busy(true);
-    try {
-      await keep(); say('Checking GitHub…');
-      const got = await Cloud.peek();
-      const when = new Date(got.lib.at).toLocaleString();
-      if (!(await dialog({ title: 'Load the cloud save?', body: `Saved ${when}: ${Object.keys(got.lib.docs).length} records, ${(got.lib.pictures || []).length} pictures. Anything with the same name on this device is replaced by the cloud copy, so unsaved progress here since then is lost.`, ok: 'Load' }))) { say(''); busy(false); return; }
-      say(await Cloud.load(got, say) + ' Reopening…');
-      setTimeout(() => location.reload(), 900);
-    } catch (e) { Diag.error('cloud load', e); say('Load failed: ' + (e.message || e)); busy(false); }
-  };
+  draw();
 }
 /* a story moved from the Claude version of the app: records saved through Store, index cards merged */
 async function importRecords(pack, out) {
