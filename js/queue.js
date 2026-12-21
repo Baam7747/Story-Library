@@ -119,6 +119,7 @@ async function applyTranscript(it, onProgress, asCopy) {
   let from = 0;
   if (p) {
     const had = p.importedFrom?.count || 0;
+    if (msgs.length <= had) return { id: p.id, added: 0 };   // this copy is already in the playthrough
     if (p.msgCount !== had) { const e = new Error('This playthrough was played here after the last copy, so Claude\'s copy was not applied.'); e.played = true; throw e; }
     from = msgs.length > had ? Math.floor(had / BLOCK) : -1;
   } else {
