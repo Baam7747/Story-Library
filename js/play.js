@@ -862,8 +862,8 @@ function keepComposerAboveKeyboard() {
 }
 /* the model pill in the top bar, like OOC's "Basic ⌄" */
 function modelShort() {
-  const id = window.PLATFORM ? PLATFORM.modelFor(P.p?.settings?.model || '') : '';
-  const m = (PLATFORM?.cfg().models || []).find((x) => x.id === id);
+  const id = typeof PLATFORM !== 'undefined' ? PLATFORM.modelFor(P.p?.settings?.model || '') : '';
+  const m = ((typeof PLATFORM !== 'undefined' && PLATFORM.cfg().models) || []).find((x) => x.id === id);
   return String(m?.label || id || 'Narrator').replace(/^Gemini\s+(\d+(\.\d+)?\s+)?/i, '') || 'Narrator';
 }
 async function playMenu() {
@@ -920,7 +920,7 @@ async function openContextViewer() {
   const tok = (n) => '~' + Math.round(n / 4).toLocaleString() + ' tokens';
   const body = (v) => {
     const max = Math.max(...v.sections.map((s) => s.t.length), v.histChars, 1);
-    return `<dl class="kv"><dt>Model</dt><dd>${esc(window.PLATFORM ? PLATFORM.modelFor(v.model || '') : (v.model || 'auto'))}</dd>
+    return `<dl class="kv"><dt>Model</dt><dd>${esc(typeof PLATFORM !== 'undefined' ? PLATFORM.modelFor(v.model || '') : (v.model || 'auto'))}</dd>
       <dt>Total sent</dt><dd>${v.total.toLocaleString()} characters · ${tok(v.total)}</dd>
       <dt>Story history</dt><dd>${v.histCount} raw messages · ${v.histChars.toLocaleString()} characters${v.trimmed ? ` · ${v.trimmed} older left out` : ''}</dd>
       ${v.usage != null ? `<dt>Context used</dt><dd>${Math.round(v.usage * 100)}% of ${limitOf(P.p).toLocaleString()} tokens</dd>` : ''}
