@@ -575,18 +575,22 @@ async function keepReply() {
 function renderPlay() {
   const s = P.story, p = P.p;
   document.body.classList.add('playing');
-  topbar(p.name, () => leavePlay(), `<button class="icon-btn" id="relBtn" aria-label="Relationships">${ICON.heart}</button><button class="icon-btn" id="sheetBtn" aria-label="Character sheet">${ICON.user}</button><button class="icon-btn" id="menuBtn" aria-label="Playthrough menu">${ICON.dots}</button>`);
-  $('#relBtn').onclick = () => openRelPanel();
-  $('#sheetBtn').onclick = () => openSheet('player');
+  topbar(P.story?.title || p.name, () => leavePlay(), `<button class="mpill" id="modelBtn" aria-label="Narrator model and playthrough settings"><i></i><span>${esc(modelShort())}</span>${ICON.chev || '⌄'}</button><button class="icon-btn" id="menuBtn" aria-label="Menu">${ICON.menu}</button>`);
+  $('#modelBtn').onclick = () => openPlaySettings();
   $('#menuBtn').onclick = () => playMenu();
   view().innerHTML = `<div id="pstat"></div><div id="qPlay"></div><div id="feed" class="feed"></div><div id="chips" class="chips"></div>
   <div class="composer" id="composer">
     <div id="cmdList" class="cmdlist" hidden></div>
     <div class="cbar ooc-box"><textarea id="say" rows="1" placeholder="What do you do?" aria-label="Your action"></textarea>
-    <div class="crow"><button class="icon-btn slash" id="slashBtn" aria-label="Commands" title="Commands">/</button><button class="oocbtn" id="oocBtn" aria-pressed="false" title="Out-of-character aside">OOC</button><span class="grow"></span>
+    <div class="crow"><button class="icon-btn slash star" id="starBtn" aria-label="Action (asterisks)" title="Action">✱</button><button class="icon-btn slash" id="slashBtn" aria-label="Commands" title="Commands">/</button><button class="oocbtn" id="oocBtn" aria-pressed="false" title="Out-of-character aside">OOC</button><span class="grow"></span>
     <button class="icon-btn send" id="sendBtn" aria-label="Send">${ICON.send}</button></div></div>
   </div>`;
   const say = $('#say');
+  $('#starBtn').onclick = () => {   // like OOC's ✱: wrap the selection (or start) an *action*
+    const a = say.selectionStart ?? say.value.length, b = say.selectionEnd ?? a, v = say.value;
+    say.value = v.slice(0, a) + '*' + v.slice(a, b) + '*' + v.slice(b);
+    const c = b > a ? b + 2 : a + 1; say.focus(); say.setSelectionRange(c, c); say.dispatchEvent(new Event('input'));
+  };
   const grow = () => { say.style.height = 'auto'; say.style.height = Math.min(160, say.scrollHeight) + 'px'; };
   say.value = p.draft || '';
   say.addEventListener('input', () => { grow(); p.draft = say.value; sendLook(); paintCmdList(); });
@@ -609,7 +613,6 @@ function renderPlay() {
     onFeedClick(e);
   });
   $('#pstat').onclick = (e) => { const b = e.target.closest('[data-sb]'); if (b) openStatPanel(b.dataset.sb === '__money' ? '' : b.dataset.sb); };
-  { const t = $('#topbar .title'); if (t && s.cover) t.innerHTML = `<img class="tcover" src="${esc(imgUrl(s.cover))}" alt="">${esc(p.name)}`; }
   $('#slashBtn').onclick = () => openCommandSheet();
   $('#cmdList').onclick = (e) => { const b = e.target.closest('[data-cmd]'); if (!b) return; pickCommand(b.dataset.cmd); };
   $('#qPlay').onclick = onQueueClick; paintQueue();
@@ -852,6 +855,12 @@ function keepComposerAboveKeyboard() {
     c.style.transform = off > 0 ? `translateY(${-off}px)` : '';
   };
   vv.addEventListener('resize', place); vv.addEventListener('scroll', place); window.addEventListener('scroll', place, { passive: true });
+}
+/* the model pill in the top bar, like OOC's "Basic ⌄" */
+function modelShort() {
+  const id = window.PLATFORM ? PLATFORM.modelFor(P.p?.settings?.model || '') : '';
+  const m = (PLATFORM?.cfg().models || []).find((x) => x.id === id);
+  return String(m?.label || id || 'Narrator').replace(/^Gemini\s+(\d+(\.\d+)?\s+)?/i, '') || 'Narrator';
 }
 async function playMenu() {
   const w = document.createElement('div'); w.className = 'modal';
