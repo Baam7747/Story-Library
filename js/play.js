@@ -19,7 +19,7 @@ const OUTPUT_FORMAT = `Write the scene in this exact format (it is how this app 
 - Narration: plain paragraphs, one per line, with a blank line between paragraphs, the way OOC prints them. No asterisks, quotation brackets or markdown around narration. Skill and spell names go in 「」 inside the narration, e.g. 「Ember Orb」.
 - Other characters' dialogue goes on its own line as: 💬 Name | "what they say" (the character's name or role, e.g. 💬 Selene | "Late again, little one?" or 💬 Merchant | "Two copper."). Never write a dialogue line for the player's character.
 - Keep narration and dialogue on separate lines; never put a dialogue line inside a narration paragraph.
-- To show a character's portrait, put [[img character_id mood]] on its own line directly before that character's dialogue line. Use only the ids and moods listed for that character. How many portraits: follow the story's Guideline (if it says nothing, use 1-3 per scene). Prefer a mood that differs from LAST_IMAGES_SHOWN for the same character unless the same expression truly fits.
+- To show a character's portrait, put [[img character_id mood]] on its own line directly before that character's dialogue line. Use only the ids and moods listed for that character. Like OOC, every spoken line by a character who has portraits gets one, with the mood that fits that line (this overrides any portrait count in the Guideline); minor or unnamed characters without portraits get none. Vary moods from LAST_IMAGES_SHOWN when the line allows.
 - Phone texts go on their own line as: 📱 Name: message
 - Growth notice (optional): when the player character truly earns something big (a new skill, a rank or Circle, a jump in a stat), you may add one line in square brackets on its own, right after the moment it happens, mid-scene and never as the last line: [What caused it → Acquired skill「Name」. INT +15, Maximum Mana +100. Reached the 3rd Circle!]. The numbers must match the changes you record below.
 After the scene, output exactly these two blocks and nothing after them:
@@ -387,7 +387,7 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Cast in scene or just mentioned', spot.map((c) => castBlock(c, recentText(input))).join('\n\n') || 'None.'],
     ['Location pictures', placesBlock()],
     ...wikiSections(p, recentText(input)),
-    ['Current state', `${statusLine(p.status || {})}\nReply length: ${LENGTHS[p.settings.length] || LENGTHS.medium}\nLAST_IMAGES_SHOWN (do not repeat): ${lastImagesShown()}${storyPlaces().length ? '\nLAST_PLACE_SHOWN: ' + lastPlaceShown() : ''}`],
+    ['Current state', `${statusLine(p.status || {})}\nReply length: ${LENGTHS[p.settings.length] || LENGTHS.medium}\nLAST_IMAGES_SHOWN: ${lastImagesShown()}${storyPlaces().length ? '\nLAST_PLACE_SHOWN: ' + lastPlaceShown() : ''}`],
     ['Locked canon (never contradict)', (p.canon || []).map((c) => '- ' + c.text).join('\n')],
     [`${me?.name || 'The player character'}'s goals (open; push one forward when the scene allows, never force or resolve one off-screen)`, goalsText(p)],
     ['Direction (narrator only, never shown)', s.direction],
