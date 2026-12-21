@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.30';
+const APP_VERSION = '1.10.31';
 const view = () => $('#view');
 let route = 'library';
 
@@ -280,7 +280,7 @@ function backupCard() {
 
 /* ---------- Cloud save: one commit per save. save/library.json.gz holds every record; pictures are save/pictures/<id>, uploaded once ---------- */
 /* app settings kept outside the records: Gemini key, models, thinking, safety, Claude passphrase, and which models refuse 'minimal' */
-const SYNC_KV = ['gemini', 'noMinimal'];
+const SYNC_KV = ['gemini', 'noMinimal', 'bundlesApplied', 'spend'];
 const Cloud = (() => {
   const API = 'https://api.github.com';
   const conf = async () => (await PLATFORM.kvGet('cloud')) || {};
