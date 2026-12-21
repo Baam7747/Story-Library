@@ -41,8 +41,8 @@ const PLATFORM = (() => {
 
   /* ---------- settings kept on the phone (API key, models) ---------- */
   const CFG_KEY = 'gemini';
-  let cfg = { key: '', narrator: '', jobs: '', safety: 'BLOCK_ONLY_HIGH', thinking: 'low', models: [], passphrase: '' };
-  async function loadCfg() { try { const v = await get('kv', CFG_KEY); if (v) cfg = { ...cfg, ...v }; } catch (_) {} return cfg; }
+  let cfg = { key: '', narrator: '', jobs: '', safety: 'BLOCK_ONLY_HIGH', thinking: 'minimal', models: [], passphrase: '' };
+  async function loadCfg() { try { const v = await get('kv', CFG_KEY); if (v) cfg = { ...cfg, ...v }; if (cfg.thinking === 'low' && !cfg.thinkSet) cfg.thinking = 'minimal'; } catch (_) {} return cfg; }   // old default → OOC's (off)
   async function saveCfg(patch) { cfg = { ...cfg, ...patch }; await put('kv', CFG_KEY, cfg); return cfg; }
 
   /* ---------- pictures ---------- */
@@ -103,7 +103,7 @@ const PLATFORM = (() => {
   const SAFETY_CATS = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'];
   /* thinking: Gemini 3+ takes a level, 2.5 takes a token budget; other models get nothing */
   function thinkingFor(model, light, fallback) {
-    let want = light ? 'off' : (cfg.thinking || 'low');
+    let want = light ? 'off' : (cfg.thinking || 'minimal');   // OOC runs its narrator with thinking off
     if (fallback && want === 'minimal') want = 'low';   // model refused 'minimal'
     const v = (model.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1];
     const n = v ? parseFloat(v) : (/^gemini-(?!pro-latest|flash)[a-z]/.test(model) || /gemini-(pro|flash)-latest/.test(model) ? 4 : 0); /* named models like gemini-helium are Gemini 4+ */
