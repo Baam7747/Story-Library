@@ -64,9 +64,18 @@ async function onQueueClick(e) {
     return true;
   }
   if (it.op === 'transcript') {
-    const lm = loadingModal('Copying the playthrough…');
+    let lm = loadingModal('Copying the playthrough…');
     try {
-      const r = await applyTranscript(it, (k, n) => lm.update('Copying messages', `Part ${k} of ${n}`));
+      const prog = (k, n) => lm.update('Copying messages', `Part ${k} of ${n}`);
+      let r;
+      try { r = await applyTranscript(it, prog); }
+      catch (e) {
+        if (!e.played) throw e;
+        lm.close();
+        if (!(await dialog({ title: 'Played here since the last copy', body: 'You kept playing this story here after Claude\'s last copy, so the new turns from OOC can\'t be added to it without overwriting your progress. Add them as a separate playthrough instead? Your current one stays exactly as it is.', ok: 'Add separately', cancel: 'Not now' }))) return true;
+        lm = loadingModal('Copying the playthrough…');
+        r = await applyTranscript(it, prog, true);
+      }
       Q.items = Q.items.filter((x) => x !== it); await saveQueue(); paintQueue(); lm.close();
       toast(r.added ? `Added ${r.added} new messages` : 'Already up to date');
       if (route === 'play' && P.p && P.p.id === r.id) await openPlay(r.id); else renderLibrary();
@@ -99,8 +108,9 @@ async function onQueueClick(e) {
 /* a playthrough transcribed by Claude from another app (e.g. OOC): {key, title, msgs, status, choices, rels}
    First time: a new playthrough. Later: the same playthrough is brought up to date, as long as it
    hasn't been played here since (then nothing is overwritten). */
-async function applyTranscript(it, onProgress) {
-  const t = await qPayload(it, 'transcript');
+async function applyTranscript(it, onProgress, asCopy) {
+  const t0 = await qPayload(it, 'transcript');
+  const t = asCopy ? { ...t0, key: t0.key + '-copy-' + Date.now().toString(36), title: (t0.title || 'Playthrough') + ' (from OOC)' } : t0;
   if (!t || !Array.isArray(t.msgs) || !t.msgs.length) throw new Error('The transcript has no messages.');
   const story = await Lib.loadStory(it.story || t.story); if (!story) throw new Error('Import the story first.');
   const card = Lib.index.plays.find((x) => x.importKey === t.key && x.storyId === story.id);
@@ -109,7 +119,7 @@ async function applyTranscript(it, onProgress) {
   let from = 0;
   if (p) {
     const had = p.importedFrom?.count || 0;
-    if (p.msgCount !== had) throw new Error('This playthrough was played here after the last copy, so Claude\'s copy was not applied.');
+    if (p.msgCount !== had) { const e = new Error('This playthrough was played here after the last copy, so Claude\'s copy was not applied.'); e.played = true; throw e; }
     from = msgs.length > had ? Math.floor(had / BLOCK) : -1;
   } else {
     p = newPlay(story, null, t.title || story.title + ' · copied');
