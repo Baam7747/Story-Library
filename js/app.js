@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.36';
+const APP_VERSION = '1.10.37';
 const view = () => $('#view');
 let route = 'library';
 
@@ -321,12 +321,19 @@ const Cloud = (() => {
     const files = {}; for (const t of tree.tree || []) if (t.type === 'blob') files[t.path] = t.sha;
     return { sha: ref.object.sha, tree: commit.tree.sha, files };
   }
-  /* one commit; text files can go inline (no extra upload) */
+  /* one commit; text files go inline in the tree (no separate upload). sha:null deletes a file. Big changes are split over several tree calls */
   async function commit(c, h, entries, message) {
-    const tree = await gh(c, '/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: h.tree, tree: entries.map((e) => ({ path: e.path, mode: '100644', type: 'blob', ...(e.sha ? { sha: e.sha } : { content: e.content }) })) }) });
-    const cm = await gh(c, '/git/commits', { method: 'POST', body: JSON.stringify({ message, tree: tree.sha, parents: [h.sha] }) });
+    let tree = h.tree, batch = [], size = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      tree = (await gh(c, '/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: tree, tree: batch.map((e) => ({ path: e.path, mode: '100644', type: 'blob', ...(e.content != null ? { content: e.content } : { sha: e.sha }) })) }) })).sha;
+      batch = []; size = 0;
+    };
+    for (const e of entries) { batch.push(e); size += (e.content || '').length + 200; if (size > 2e6) await flush(); }
+    await flush();
+    const cm = await gh(c, '/git/commits', { method: 'POST', body: JSON.stringify({ message, tree, parents: [h.sha] }) });
     await gh(c, `/git/refs/heads/${c.branch || 'main'}`, { method: 'PATCH', body: JSON.stringify({ sha: cm.sha }) });
-    h.sha = cm.sha; h.tree = tree.sha;
+    h.sha = cm.sha; h.tree = tree;
   }
   const getText = async (c, sha) => new TextDecoder().decode(fromB64((await gh(c, `/git/blobs/${sha}`)).content));
   async function loadLib(c, h) {
@@ -334,16 +341,33 @@ const Cloud = (() => {
     const b = await gh(c, `/git/blobs/${sha}`);
     return JSON.parse(await unzip(fromB64(b.content)));
   }
-  /* save/meta.json: small file with the save time and where each picture lives (pictures are bundled into ~8 MB packs) */
+  /* save/meta.json: save time, record count and where each picture lives (pictures are bundled into ~8 MB packs).
+     Records are one file each under save/docs/, so a save only sends the ones that changed */
   async function readMeta(c, h) {
     if (h.files['save/meta.json']) return JSON.parse(await getText(c, h.files['save/meta.json']));
     if (!h.files['save/library.json.gz']) return null;
     const lib = await loadLib(c, h);   // saves made before packs existed
     return { at: lib.at, ids: lib.pictures || [], pics: {}, types: lib.types || {}, lib };
   }
+  const DOCP = 'save/docs/';
+  const SKIP = (k) => /\/o-cx-/.test(k) || /diag-err$/.test(k);   // last prompts and the error log belong to this device
+  const pathOf = (k) => DOCP + k.split('/').map(encodeURIComponent).join('/');
+  const keyOf = (p) => p.slice(DOCP.length).split('/').map(decodeURIComponent).join('/');
+  const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  async function gitSha(text) {   // the id git gives a file, so unchanged records are spotted without downloading them
+    const b = new TextEncoder().encode(text), hd = new TextEncoder().encode(`blob ${b.length}\0`);
+    const all = new Uint8Array(hd.length + b.length); all.set(hd); all.set(b, hd.length);
+    return hex(await crypto.subtle.digest('SHA-1', all));
+  }
   const PACK = 8 * 1024 * 1024;
   const mb = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
-  async function save(say, opts = {}) {
+  let running = null;
+  function save(say, opts = {}) {
+    if (running) return running.then(() => save(say, opts));   // one save at a time
+    running = doSave(say, opts).finally(() => { running = null; });
+    return running;
+  }
+  async function doSave(say, opts) {
     say0 = say;
     const c = await conf(); if (!c.repo || !c.token) throw new Error('Sign in first.');
     await Store.flush();
@@ -355,7 +379,7 @@ const Cloud = (() => {
     }
     const prev = await readMeta(c, h);
     if (prev && prev.at && prev.at > (c.sync || 0) + 1000 && !opts.force) { const e = new Error('newer'); e.newer = prev.at; throw e; }
-    const meta = { at: prev ? prev.at : 0, pics: (prev && prev.pics) || {}, types: (prev && prev.types) || {}, ids: [] };
+    const meta = { format: 3, at: prev ? prev.at : 0, pics: (prev && prev.pics) || {}, types: (prev && prev.types) || {}, ids: [] };
     const ids = await PLATFORM.blobIds();
     const need = ids.filter((id) => !meta.pics[id] && !h.files['save/pictures/' + id]);
     // bundle new pictures into packs: a few big uploads instead of one request per picture
@@ -375,60 +399,122 @@ const Cloud = (() => {
       await commit(c, h, [{ path, sha: blob.sha }, { path: 'save/meta.json', content: JSON.stringify(meta) }], `Upload pictures ${i + 1}/${packs.length}`);   // kept even if the save is interrupted
       h.files[path] = blob.sha; sent += off; done += packs[i].length;
     }
-    say('Uploading stories and playthroughs…');
-    const at = Date.now();
+    say('Checking what changed…');
+    const docs = await PLATFORM.docsAll(), entries = [], keep = new Set();
+    let bytes = 0, count = 0;
+    for (const k of Object.keys(docs)) {
+      if (SKIP(k)) continue;
+      const text = JSON.stringify(docs[k]), p = pathOf(k); keep.add(p); count++;
+      if (h.files[p] !== await gitSha(text)) { entries.push({ path: p, content: text }); bytes += text.length; }
+    }
+    for (const p of Object.keys(h.files)) if (p.startsWith(DOCP) && !keep.has(p)) entries.push({ path: p, sha: null });
     const settings = {}; for (const k of SYNC_KV) { const v = await PLATFORM.kvGet(k); if (v != null) settings[k] = v; }
-    const docs = await PLATFORM.docsAll();
-    const lib = await zip(JSON.stringify({ app: 'story-library', format: 2, at, settings, version: APP_VERSION, docs }));
-    const lb = await gh(c, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: toB64(lib), encoding: 'base64' }) });
-    meta.at = at; meta.ids = ids;
-    await commit(c, h, [{ path: 'save/library.json.gz', sha: lb.sha }, { path: 'save/meta.json', content: JSON.stringify(meta) }], `Save ${new Date(at).toLocaleString()}`);
+    const st = JSON.stringify(settings);
+    if (h.files['save/settings.json'] !== await gitSha(st)) entries.push({ path: 'save/settings.json', content: st });
+    if (h.files['save/library.json.gz']) entries.push({ path: 'save/library.json.gz', sha: null });   // old single-file format
+    if (!entries.length && !packs.length && prev && prev.format === 3) {
+      await PLATFORM.kvPut('cloud', { ...c, last: Date.now(), sync: prev.at });
+      return 'Already up to date.';
+    }
+    say(`Uploading ${entries.length} changed record${entries.length === 1 ? '' : 's'} (${mb(bytes)})…`);
+    const at = Date.now();
+    Object.assign(meta, { at, ids, count, version: APP_VERSION });
+    entries.push({ path: 'save/meta.json', content: JSON.stringify(meta) });
+    await commit(c, h, entries, `${opts.auto ? 'Autosave' : 'Save'} ${new Date(at).toLocaleString()}`);
     await PLATFORM.kvPut('cloud', { ...c, last: at, sync: at });
+    paused = false;
     try { await trim(c, h); } catch (e) { Diag.error('cloud trim', e); }   // housekeeping only; the save itself is done
-    return `Saved: ${Object.keys(docs).length} records, ${ids.length} pictures (${need.length} new), ${mb(lib.length)}.`;
+    return `Saved: ${entries.length - 1} changed record${entries.length === 2 ? '' : 's'} (${mb(bytes)})${need.length ? `, ${need.length} new pictures` : ''}.`;
   }
-  /* keep the last KEEP saves: once history passes twice that, rebuild it from those saves alone so old copies can be cleaned up */
-  const KEEP = 10;
+  /* history: keep the newest 10 saves plus the last save of each of the 14 days before; rebuilt once it passes 40 */
   async function saves(c) {
     const list = await gh(c, `/commits?sha=${c.branch || 'main'}&per_page=100`);
-    return (list || []).map((x) => ({ sha: x.sha, tree: x.commit.tree.sha, msg: x.commit.message, at: x.commit.committer && x.commit.committer.date })).filter((x) => /^Save /.test(x.msg));
+    return (list || []).map((x) => ({ sha: x.sha, tree: x.commit.tree.sha, msg: x.commit.message, at: x.commit.committer && x.commit.committer.date })).filter((x) => /^(Save|Autosave) /.test(x.msg));
   }
   async function trim(c, h) {
     const all = await saves(c);
-    if (all.length <= KEEP * 2 || all[0].sha !== h.sha) return;
-    const keep = all.slice(0, KEEP).reverse();
+    if (all.length <= 40 || all[0].sha !== h.sha) return;
+    const keep = all.slice(0, 10), days = new Set(keep.map((x) => new Date(x.at).toDateString()));
+    for (const x of all.slice(10)) { const d = new Date(x.at).toDateString(); if (!days.has(d) && days.size < 25) { days.add(d); keep.push(x); } }
     let parent = null;
-    for (const x of keep) parent = (await gh(c, '/git/commits', { method: 'POST', body: JSON.stringify({ message: x.msg, tree: x.tree, parents: parent ? [parent] : [] }) })).sha;
+    for (const x of keep.reverse()) parent = (await gh(c, '/git/commits', { method: 'POST', body: JSON.stringify({ message: x.msg, tree: x.tree, parents: parent ? [parent] : [] }) })).sha;
     await gh(c, `/git/refs/heads/${c.branch || 'main'}`, { method: 'PATCH', body: JSON.stringify({ sha: parent, force: true }) });
     h.sha = parent;
   }
   async function peek(at) {
     const c = await conf(); if (!c.repo || !c.token) throw new Error('Sign in first.');
     const h = await head(c, at); const meta = h && await readMeta(c, h); if (!meta) throw new Error('No save in the cloud yet.');
-    const lib = meta.lib || await loadLib(c, h); if (!lib) throw new Error('No save in the cloud yet.');
-    return { c, h, meta, lib };
+    if (meta.format !== 3 && !meta.lib) meta.lib = await loadLib(c, h);
+    if (meta.format !== 3 && !meta.lib) throw new Error('No save in the cloud yet.');
+    const count = meta.format === 3 ? (meta.count || Object.keys(h.files).filter((p) => p.startsWith(DOCP)).length) : Object.keys(meta.lib.docs).length;
+    return { c, h, meta, count, at: meta.at };
   }
-  async function load({ c, h, meta, lib }, say) {
-    say0 = say;
-    const miss = (meta.ids || []).filter((id) => !PLATFORM.blobUrl(id));
-    const byPack = {}, single = [];
-    for (const id of miss) { const m = meta.pics[id]; if (m && h.files[m.p]) (byPack[m.p] = byPack[m.p] || []).push(id); else if (h.files['save/pictures/' + id]) single.push(id); }
-    let n = 0;
-    for (const p in byPack) {
-      say(`Downloading pictures ${n} / ${miss.length}…`);
-      const all = fromB64((await gh(c, `/git/blobs/${h.files[p]}`)).content);
-      for (const id of byPack[p]) { const m = meta.pics[id]; await PLATFORM.putBlob(id, new Blob([all.slice(m.o, m.o + m.l)], { type: m.t })); n++; }
+  async function load({ c, h, meta }, say) {
+    say0 = say; quiet = true;
+    try {
+      const miss = (meta.ids || []).filter((id) => !PLATFORM.blobUrl(id));
+      const byPack = {}, single = [];
+      for (const id of miss) { const m = meta.pics[id]; if (m && h.files[m.p]) (byPack[m.p] = byPack[m.p] || []).push(id); else if (h.files['save/pictures/' + id]) single.push(id); }
+      let n = 0;
+      for (const p in byPack) {
+        say(`Downloading pictures ${n} / ${miss.length}…`);
+        const all = fromB64((await gh(c, `/git/blobs/${h.files[p]}`)).content);
+        for (const id of byPack[p]) { const m = meta.pics[id]; await PLATFORM.putBlob(id, new Blob([all.slice(m.o, m.o + m.l)], { type: m.t })); n++; }
+      }
+      for (const id of single) {   // saves made before packs existed
+        const b = await gh(c, `/git/blobs/${h.files['save/pictures/' + id]}`);
+        await PLATFORM.putBlob(id, new Blob([fromB64(b.content)], { type: (meta.types || {})[id] || 'image/webp' }));
+        say(`Downloading pictures ${++n} / ${miss.length}…`);
+      }
+      let docs, settings;
+      if (meta.format === 3) {
+        // fetch only records that differ from this device, eight at a time
+        const local = await PLATFORM.docsAll();
+        const want = [];
+        for (const p of Object.keys(h.files)) {
+          if (!p.startsWith(DOCP)) continue;
+          const k = keyOf(p);
+          if (local[k] !== undefined && await gitSha(JSON.stringify(local[k])) === h.files[p]) continue;
+          want.push([k, h.files[p]]);
+        }
+        docs = {}; let got = 0;
+        const worker = async () => { while (want.length) { const [k, sha] = want.shift(); docs[k] = JSON.parse(await getText(c, sha)); say(`Downloading records ${++got}…`); } };
+        await Promise.all(Array.from({ length: 8 }, worker));
+        settings = h.files['save/settings.json'] ? JSON.parse(await getText(c, h.files['save/settings.json'])) : {};
+      } else { docs = meta.lib.docs; settings = meta.lib.settings || {}; }
+      say('Restoring stories and playthroughs…');
+      const r = Object.keys(docs).length ? await PLATFORM.importAll({ app: 'story-library', docs, blobs: {} }) : { docs: 0 };
+      for (const k of SYNC_KV) if (settings[k] != null) await PLATFORM.kvPut(k, settings[k]);
+      await PLATFORM.kvPut('cloud', { ...(await conf()), sync: meta.at, last: meta.at });
+      return `Loaded ${r.docs} changed records and ${n} pictures.`;
+    } finally { quiet = false; }
+  }
+  /* autosave: a few seconds after anything in a playthrough changes; flushed right away when the app is hidden */
+  let quiet = false, timer = null, paused = false;
+  async function autoOn() { const c = await conf(); return !!(c.token && c.repo && c.auto !== false); }
+  function soon(ms = 4000) {
+    if (quiet || paused) return;
+    clearTimeout(timer); timer = setTimeout(runAuto, ms);
+  }
+  async function runAuto() {
+    timer = null;
+    if (quiet || paused || !(await autoOn())) return;
+    try { await save(() => {}, { auto: true }); }
+    catch (e) {
+      if (e.newer) { paused = true; toast('Another device saved newer progress. Autosave is paused: open Settings → Cloud save and tap Load.'); return; }
+      Diag.error('autosave', e);
     }
-    for (const id of single) {   // saves made before packs existed
-      const b = await gh(c, `/git/blobs/${h.files['save/pictures/' + id]}`);
-      await PLATFORM.putBlob(id, new Blob([fromB64(b.content)], { type: (meta.types || {})[id] || 'image/webp' }));
-      say(`Downloading pictures ${++n} / ${miss.length}…`);
-    }
-    say('Restoring stories and playthroughs…');
-    const r = await PLATFORM.importAll({ app: 'story-library', docs: lib.docs, blobs: {} });
-    for (const k of SYNC_KV) if (lib.settings && lib.settings[k] != null) await PLATFORM.kvPut(k, lib.settings[k]);
-    await PLATFORM.kvPut('cloud', { ...(await conf()), sync: lib.at, last: lib.at });
-    return `Loaded ${r.docs} records and ${n} pictures.`;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer) { clearTimeout(timer); runAuto(); } });
+  /* on opening the app: offer the newer save another device made */
+  async function checkNewer() {
+    const c = await conf(); if (!c.token || !c.repo) return;
+    const h = await head(c); const meta = h && h.files['save/meta.json'] ? JSON.parse(await getText(c, h.files['save/meta.json'])) : null;
+    if (!meta || !meta.at || meta.at <= (c.sync || 0) + 1000) return;
+    if (!(await dialog({ title: 'Newer save in the cloud', body: `Another device saved at ${new Date(meta.at).toLocaleString()}, after this device last synced. Load it now? It replaces matching data here.`, ok: 'Load', cancel: 'Not now' }))) { paused = true; return; }
+    const lm = loadingModal('Loading the cloud save…');
+    try { const got = await peek(); await load(got, (t) => lm.update(t, '')); lm.close(); location.reload(); }
+    catch (e) { lm.close(); Diag.error('cloud load', e); toast('Load failed: ' + (e.message || e)); }
   }
   /* login: {repo, token} locked with your password (PBKDF2 + AES-GCM) in login.json on the site, so any device can sign in */
   const ITER = 600000;
@@ -457,7 +543,7 @@ const Cloud = (() => {
     return out.repo;
   }
   async function signOut() { const c = await conf(); await PLATFORM.kvPut('cloud', { last: c.last, sync: c.sync }); }
-  return { conf, save, peek, load, saves, makeLogin, signIn, signOut };
+  return { conf, save, peek, load, saves, soon, checkNewer, makeLogin, signIn, signOut, unpause: () => { paused = false; } };
 })();
 function bindCloud() {
   const card = $('#ghCard'); if (!card) return;
@@ -466,7 +552,8 @@ function bindCloud() {
     const c = await Cloud.conf();
     const when = c.last ? 'Last synced ' + new Date(c.last).toLocaleString() : 'Not synced on this device yet.';
     card.innerHTML = c.token ? `
-      <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Load before you play on a device, Save when you stop. Saves include your settings and Gemini key. Nothing uploads unless you tap Save.</p>
+      <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Saves include your stories, playthroughs, pictures, settings and Gemini key. Opening the app offers any newer save from another device.</p>
+      <label class="check" style="display:flex;gap:10px;align-items:center;margin:4px 2px 12px"><input type="checkbox" id="ghAuto" ${c.auto !== false ? 'checked' : ''}> <span>Save automatically after every turn</span></label>
       <div class="keyrow"><button class="btn primary" id="ghSave">${ICON.doc} Save</button><button class="btn ghost" id="ghLoad">${ICON.plus} Load</button></div>
       <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px">${esc(when)}</div>
       <div class="keyrow" style="margin-top:12px"><button class="btn ghost" id="ghOld">Older saves</button><button class="btn ghost" id="ghOutBtn">Sign out</button><button class="btn ghost" id="ghPwBtn">Change password</button></div>`
@@ -507,7 +594,7 @@ function bindCloud() {
         try {
           const repo = await Cloud.signIn(pw); await draw();
           const got = await Cloud.peek().catch(() => null);
-          if (got && (await dialog({ title: 'Signed in', body: `There is a save from ${new Date(got.lib.at).toLocaleString()} in ${repo}. Load it onto this device now? It replaces matching data here.`, ok: 'Load', cancel: 'Not now' }))) {
+          if (got && (await dialog({ title: 'Signed in', body: `There is a save from ${new Date(got.at).toLocaleString()} in ${repo}. Load it onto this device now? It replaces matching data here.`, ok: 'Load', cancel: 'Not now' }))) {
             const s2 = (t) => { $('#ghOut').textContent = t; };
             s2(await Cloud.load(got, s2) + ' Reopening…'); setTimeout(() => location.reload(), 900);
           }
@@ -530,12 +617,13 @@ function bindCloud() {
       busy(false);
     };
     $('#ghSave').onclick = () => doSave(false);
+    $('#ghAuto').onchange = async (e) => { await PLATFORM.kvPut('cloud', { ...(await Cloud.conf()), auto: e.target.checked }); if (e.target.checked) Cloud.soon(500); };
     $('#ghLoad').onclick = async () => {
       busy(true);
       try {
         say('Checking the cloud…');
         const got = await Cloud.peek();
-        if (!(await dialog({ title: 'Load the cloud save?', body: `Saved ${new Date(got.lib.at).toLocaleString()}: ${Object.keys(got.lib.docs).length} records, ${(got.meta.ids || []).length} pictures. Anything with the same name on this device is replaced, so progress here that you haven't saved is lost.`, ok: 'Load' }))) { say(when); busy(false); return; }
+        if (!(await dialog({ title: 'Load the cloud save?', body: `Saved ${new Date(got.at).toLocaleString()}: ${got.count} records, ${(got.meta.ids || []).length} pictures. Anything with the same name on this device is replaced, so progress here that you haven't saved is lost.`, ok: 'Load' }))) { say(when); busy(false); return; }
         say(await Cloud.load(got, say) + ' Reopening…');
         setTimeout(() => location.reload(), 900);
       } catch (e) { Diag.error('cloud load', e); say('Load failed: ' + (e.message || e)); busy(false); }
@@ -554,7 +642,7 @@ function bindCloud() {
           try {
             say('Opening that save…');
             const got = await Cloud.peek(k.dataset.old);
-            if (!(await dialog({ title: 'Load this older save?', body: `Saved ${new Date(got.lib.at).toLocaleString()}: ${Object.keys(got.lib.docs).length} records. Anything with the same name on this device is replaced, so progress here that you haven't saved is lost.`, ok: 'Load' }))) { say(when); busy(false); return; }
+            if (!(await dialog({ title: 'Load this older save?', body: `Saved ${new Date(got.at).toLocaleString()}: ${got.count} records. Anything with the same name on this device is replaced, so progress here that you haven't saved is lost.`, ok: 'Load' }))) { say(when); busy(false); return; }
             say(await Cloud.load(got, say) + ' Reopening…'); setTimeout(() => location.reload(), 900);
           } catch (err) { Diag.error('cloud load old', err); say('Load failed: ' + (err.message || err)); busy(false); }
         };
@@ -685,6 +773,7 @@ async function boot() {
   render();
   if (!ok) view().insertAdjacentHTML('afterbegin', `<div class="banner">The library didn't open cleanly. Details are in Settings → Error log.</div>`);
   Diag.finish(ok);
+  if (ok) setTimeout(() => Cloud.checkNewer().catch((e) => Diag.error('cloud check', e)), 1200);
   if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → From Claude.`, 7000); }).catch((e) => Diag.error('bundles', e));
 }
 boot();

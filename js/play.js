@@ -124,6 +124,7 @@ const PlayStore = {
     const p = P.p;
     p.msgCount = P.base + P.msgs.length; p.updatedAt = Date.now();
     await putPlay(p);
+    if (typeof Cloud !== 'undefined') Cloud.soon();
     const c = playCard(p);
     const i = Lib.index.plays.findIndex((x) => x.id === p.id);
     if (i >= 0) Lib.index.plays.splice(i, 1);
