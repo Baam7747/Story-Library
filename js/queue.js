@@ -275,6 +275,18 @@ async function applyQueued(it) {
     if (it.cur != null && def.pool) st.cur = Math.round(Number(it.cur));
     await PlayStore.saveMeta(); return;
   }
+  if (it.op === 'status') {   // catch a playthrough up on missed STATUS blocks: {status:{time, location, …, stats, money, items, rel}, custom:[{title, text}], atCount}
+    snapshot('Claude change');
+    const st = { ...(it.status || {}) };
+    const moved = it.atCount != null && (P.base + P.msgs.length) !== it.atCount;
+    if (moved) for (const k of STATUS_KEEP) delete st[k];   // played on since: newer replies already set time and place
+    const idx = P.base + P.msgs.length - 1, nm = P.msgs[P.msgs.length - 1];
+    if (nm && nm.role === 'narrator' && !moved) { const before = nm.d; applyStatus(nm, st, idx); if (before && nm.d !== before) { const m = { ...before }; for (const k in nm.d) m[k] = [...(before[k] || []), ...nm.d[k]]; nm.d = m; } nm.st = clone(P.p.status); await PlayStore.saveBlockOf(idx); }
+    else applyChanges(st, idx);
+    const sh = sheetFor('player');
+    for (const c of it.custom || []) { const x = sh.custom.find((y) => y.title === c.title); if (x) x.text = String(c.text); else sh.custom.push({ title: c.title, text: String(c.text) }); }
+    await PlayStore.saveMeta(); return;
+  }
   if (it.op === 'replace-lines') {   // fix wording across canon, wiki and memory summaries: pairs [{find, replace}]
     const pairs = (it.pairs || []).filter((x) => x && x.find); let n = 0;
     const fix = (t) => { let o = String(t ?? ''); for (const x of pairs) { const parts = o.split(x.find); if (parts.length > 1) { n += parts.length - 1; o = parts.join(String(x.replace ?? '')); } } return o; };
