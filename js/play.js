@@ -468,6 +468,7 @@ function sampleMsg(e) {
   if (c === 'prompt_too_large') return 'The story context is too big for one request. Open the context viewer to see what is largest.';
   if (c === 'refused') return "Gemini's safety filter stopped that reply. Try rephrasing, or lower the filter in Settings → Gemini.";
   if (c === 'empty_completion') return 'The narrator returned nothing. Tap Retry.';
+  if (c === 'bad_json') return (e.message || 'The background model returned something unreadable.') + ' Tap Retry.';
   if (c === 'upstream_error') return "The narrator's connection dropped. Tap Retry." + (e.message && !/dropped/.test(e.message) ? ' (' + String(e.message).slice(0, 120) + ')' : '');
   return (e && e.message) ? String(e.message).slice(0, 200) : 'Something went wrong. Tap Retry.';
 }

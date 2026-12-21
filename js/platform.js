@@ -120,7 +120,7 @@ const PLATFORM = (() => {
       if (last && last.role === role) last.parts[0].text += '\n\n' + text; else contents.push({ role, parts: [{ text }] });
     }
     if (contents.length && contents[0].role !== 'user') contents.unshift({ role: 'user', parts: [{ text: '(Begin.)' }] });
-    const gen = { maxOutputTokens: (opts && opts.maxTokens) || (json ? 8192 : 16384) };
+    const gen = { maxOutputTokens: (opts && opts.maxTokens) || (json ? 32768 : 16384) };
     const th = opts && opts.noThinking ? null : thinkingFor(opts._model || '', json || /haiku|sonnet|^job$/.test((opts && opts.model) || ''));
     if (th) gen.thinkingConfig = th;
     if (opts && typeof opts.temperature === 'number') gen.temperature = opts.temperature;
@@ -196,6 +196,16 @@ const PLATFORM = (() => {
     lastUsage = { model, usage, at: Date.now(), usd: track(model, usage) };
     return { text, truncated: reason === 'MAX_TOKENS', stop_reason: reason, model, usage };
   }
+  /* JSON from a model: strips code fences and stray text around an object or array */
+  function parseJsonLoose(text) {
+    let t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    try { return JSON.parse(t); } catch (_) {}
+    for (const [o, cl] of [['{', '}'], ['[', ']']]) {
+      const a = t.indexOf(o), b = t.lastIndexOf(cl);
+      if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }
+    }
+    return undefined;
+  }
   sample.json = async (input, opts = {}) => {
     if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     const model = pickModel(opts);
@@ -216,11 +226,13 @@ const PLATFORM = (() => {
     track(model, j.usageMetadata);
     const c = j.candidates && j.candidates[0];
     const text = partsText(c);
-    finish(c && c.finishReason, j.promptFeedback, text);
-    try { return JSON.parse(text); } catch (_) {
-      const a = text.indexOf('{'), b = text.lastIndexOf('}');
-      try { return JSON.parse(text.slice(a, b + 1)); } catch (__) { throw err('upstream_error', 'Gemini did not return valid JSON.'); }
-    }
+    const reason = c && c.finishReason;
+    finish(reason, j.promptFeedback, text);
+    const parsed = parseJsonLoose(text);
+    if (parsed !== undefined) return parsed;
+    /* cut off or malformed: try once more with the most room */
+    if (!opts._retried) return sample.json(input, { ...opts, _retried: true, maxTokens: 65536 });
+    throw err('bad_json', reason === 'MAX_TOKENS' ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.');
   };
   let lastUsage = null;
   /* rough cost estimate, US$ per million tokens (input, output); thinking counts as output.
