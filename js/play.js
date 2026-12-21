@@ -16,10 +16,9 @@ const BASIC_RULES = `You are the narrator of an interactive story. The player wr
 - Follow the story's Guideline and Direction. Where they conflict with these basics, the story wins, except for the output format below, which must always be followed exactly.`;
 
 const OUTPUT_FORMAT = `Write the scene in this exact format (it is how this app reads and displays the story):
-- Narration, actions and inner details: each paragraph wrapped in *「…」*, e.g. *「The bell rings across the courtyard, and three heads turn toward the door.」*
-- Sounds go in single quotes inside the narration: 'clang', 'thud'.
-- Other characters' dialogue goes on its own line as: Name｜"what they say" (the character's name or role, e.g. Selene｜"Late again, little one?" or Merchant｜"Two copper."). Never write a dialogue line for the player's character.
-- Keep narration and dialogue on separate lines; a line of dialogue never sits inside *「…」*.
+- Narration: plain paragraphs, one per line, with a blank line between paragraphs, the way OOC prints them. No asterisks, quotation brackets or markdown around narration. Skill and spell names go in 「」 inside the narration, e.g. 「Ember Orb」.
+- Other characters' dialogue goes on its own line as: 💬 Name | "what they say" (the character's name or role, e.g. 💬 Selene | "Late again, little one?" or 💬 Merchant | "Two copper."). Never write a dialogue line for the player's character.
+- Keep narration and dialogue on separate lines; never put a dialogue line inside a narration paragraph.
 - To show a character's portrait, put [[img character_id mood]] on its own line directly before that character's dialogue line. Use only the ids and moods listed for that character. How many portraits: follow the story's Guideline (if it says nothing, use 1-3 per scene). Prefer a mood that differs from LAST_IMAGES_SHOWN for the same character unless the same expression truly fits.
 - Phone texts go on their own line as: 📱 Name: message
 - Growth notice (optional): when the player character truly earns something big (a new skill, a rank or Circle, a jump in a stat), you may add one line in square brackets on its own, after the moment it happens: [What caused it → Acquired skill「Name」. INT +15, Maximum Mana +100. Reached the 3rd Circle!]. The numbers must match the changes you record below.
@@ -227,7 +226,7 @@ function placesBlock() {
 const persona = () => P.story.personas.find((x) => x.id === P.p.personaId) || P.story.personas[0] || null;
 
 /* ---------- OOC-style text ----------
-   New replies: narration as *「…」*, dialogue as Name｜"…". Older stored text used Name┃｢…｣ and bare paragraphs;
+   New replies (OOC style): plain narration paragraphs, dialogue as 💬 Name | "…"; older replies used *「…」* and Name｜"…". Older stored text used Name┃｢…｣ and bare paragraphs;
    toOOC converts it when it is sent to the narrator, and the reader shows both the same way. */
 const RX_DLG_OLD = /^([^┃｢\n]{1,60})┃\s*｢?([\s\S]*?)｣?\s*$/;
 const RX_DLG_NEW = /^\*{0,2}(?:💬\s*)?([^｜|"“「」*\n]{1,40}?)\*{0,2}\s*[｜|]\s*["“]([\s\S]*?)["”]?\s*$/;
@@ -240,12 +239,13 @@ const unwrapNarr = (line) => line.replace(/^\*?「\s*/, '').replace(/\s*」\*?$/
 function toOOC(text) {
   return String(text || '').split('\n').map((raw) => {
     const line = raw.trim(); if (!line) return raw;
-    if (/^\[/.test(line) || /^📱/.test(line) || /^\*?「/.test(line)) return line;
-    const d = dlgOf(line); if (d) return `${d.name}｜"${d.text}"`;
-    return `*「${line.replace(/^\*(.+)\*$/, '$1')}」*`;
+    if (/^\[/.test(line) || /^📱/.test(line)) return line;
+    const d = dlgOf(line); if (d) return `💬 ${d.name} | "${d.text}"`;
+    if (/^\*?「/.test(line) && /」\*?$/.test(line)) return unwrapNarr(line);   // older *「…」* narration
+    return line.replace(/^\*(.+)\*$/, '$1');
   }).join('\n');
 }
-const fmtNote = (t) => String(t || '').replace(/`?Full Name┃｢(?:line|what they say)｣`?/g, 'Name｜"line"').replace(/┃｢/g, '｜"').replace(/｣/g, '"');
+const fmtNote = (t) => String(t || '').replace(/`?Full Name┃｢(?:line|what they say)｣`?/g, '💬 Name | "line"').replace(/┃｢/g, ' | "').replace(/｣/g, '"');
 
 /* ---------- the reader ---------- */
 const RX_IMG = /^\[\[img\s+([\w-]+)\s+([\w-]+)\s*\]\]$/i;
@@ -421,7 +421,7 @@ function buildPrompt(history, cont, extra, ooc) {
   const system = `<narrator_instructions>\n${fmt(fixedPart)}\n</narrator_instructions>\n\nYou are the narrator described above. The turns that follow are the recent story: my messages are the player's actions, yours are your earlier narration. My latest message also carries <scene_context> (memory, cast, places, current state, canon and goals for this reply); use it, never quote it. Reply to my last message with the next scene, following the OUTPUT FORMAT exactly.`;
   const live = `<scene_context>\n${fmt(livePart)}\n</scene_context>`;
   const head = system + '\n\n' + live;
-  const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration in *「…」* and dialogue as Name｜"…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
+  const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration as plain paragraphs and dialogue as 💬 Name | "…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
   const turns = [{ role: 'user', content: '(The story so far.)' }];
   for (const m of history) {
     const role = m.role === 'player' ? 'user' : 'assistant';
