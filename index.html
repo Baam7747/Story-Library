@@ -490,7 +490,7 @@ body.playing .tbl .tr{border-color:#2e2e33}
     const gap = sa && innerHeight > innerWidth ? Math.round(screen.height - innerHeight) : 0;
     const on = gap > 10 && gap < 140;
     document.documentElement.style.setProperty('--vgap', on ? gap + 'px' : '0px');
-    document.documentElement.classList.toggle('short', on);
+    // (html.short styling is available but off: the plain layout looked better on the phone)
   };
   fix(); addEventListener('resize', fix); addEventListener('orientationchange', () => setTimeout(fix, 300));
 })();
