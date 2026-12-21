@@ -109,7 +109,7 @@ details.pstat .here{display:grid;gap:8px;padding-bottom:12px} .hc{display:flex;g
 .cut{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:rgba(251,113,133,.1);border-radius:14px;padding:10px 12px;font-size:14px;color:#ffd1dc}
 .cut span{flex:1;min-width:160px}
 .btn.sm{padding:8px 14px;min-height:38px;font-size:14px}
-.composer{position:fixed;left:0;right:0;bottom:calc(-1 * var(--vgap));z-index:6;padding:8px 12px max(10px, calc(var(--bot) - 12px));background:linear-gradient(180deg,rgba(12,10,26,0),rgba(12,10,26,.96) 26%);}
+.composer{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:8px 12px max(10px, calc(var(--bot) - 12px));background:linear-gradient(180deg,rgba(12,10,26,0),rgba(12,10,26,.96) 26%);}
 .composer>*{max-width:1000px;margin:0 auto}
 .chips{display:flex;flex-direction:column;gap:6px;padding:4px 2px 10px} .chips[hidden]{display:none}
 .chip{flex:none;width:100%;text-align:left;border:0;cursor:pointer;background:var(--card2);color:var(--ink);border-radius:14px;padding:9px 13px;font-size:14px;line-height:1.35;box-shadow:inset 0 0 0 1px rgba(244,114,182,.35)}
@@ -190,7 +190,7 @@ body.playing .feed{gap:26px}
 .msg.aside.ooc .rbody{font-size:15px;line-height:1.6} .olab{font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--sky);margin-bottom:4px}
 .oocbtn{flex:none;align-self:center;border:0;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:900;letter-spacing:.06em;background:transparent;color:var(--faint);box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer;min-height:32px;margin-left:-6px}
 .oocbtn[aria-pressed=true]{background:rgba(125,211,252,.16);color:var(--sky);box-shadow:inset 0 0 0 1px rgba(125,211,252,.6)}
-#toast .btn{margin-left:auto;flex:none} body.playing #toast{bottom:calc(150px + var(--bot) - var(--vgap))}
+#toast .btn{margin-left:auto;flex:none} body.playing #toast{bottom:calc(150px + var(--bot))}
 .mempill{margin-left:auto;display:inline-flex;gap:6px;align-items:center;border:0;cursor:pointer;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:900;background:rgba(168,85,247,.16);color:#d8b4fe;min-height:28px}
 .mempill svg{width:14px;height:14px} .mempill.warm{background:rgba(252,211,77,.14);color:var(--gold)} .mempill.hot{background:rgba(251,113,133,.18);color:var(--bad)}
 .spin{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;animation:spin .8s linear infinite} @keyframes spin{to{transform:rotate(360deg)}}
@@ -216,7 +216,7 @@ details.hid{margin-top:8px} details.hid summary{cursor:pointer}
 .modal.loading{z-index:60;background:rgba(8,6,20,.55)} .lcard{width:auto;min-width:220px;max-width:320px;justify-items:center;text-align:center;padding:26px 28px;gap:12px}
 .lcard .ltext{font-weight:900} .lcard .lsub{font-size:13px;min-height:1em}
 .spin.big{width:34px;height:34px;border-width:3px;color:var(--pink)}
-.bgind{position:fixed;z-index:20;right:12px;bottom:calc(84px + var(--bot) - var(--vgap));display:inline-flex;gap:8px;align-items:center;max-width:min(78vw,320px);border:0;cursor:pointer;border-radius:999px;padding:8px 14px;background:rgba(25,21,51,.94);color:#d8b4fe;font-weight:800;font-size:13px;box-shadow:var(--glow);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.bgind{position:fixed;z-index:20;right:12px;bottom:calc(84px + var(--bot));display:inline-flex;gap:8px;align-items:center;max-width:min(78vw,320px);border:0;cursor:pointer;border-radius:999px;padding:8px 14px;background:rgba(25,21,51,.94);color:#d8b4fe;font-weight:800;font-size:13px;box-shadow:var(--glow);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .bgind .bt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} body.playing .bgind{bottom:auto;top:calc(128px + var(--ios) + var(--top))}
 .prog{display:grid;gap:8px;background:rgba(168,85,247,.12);border-radius:var(--r2);padding:12px 14px;margin-bottom:12px}
 .msg.live .think{display:flex;gap:6px;align-items:center;animation:none} .msg.live .think::after{content:'';width:28px;height:8px;background:radial-gradient(circle,var(--rose) 3px,transparent 4px) 0 50%/10px 8px repeat-x;animation:dots 1s steps(4) infinite}
@@ -288,11 +288,11 @@ h4.sect{margin:16px 0 8px;font-size:13px;letter-spacing:.04em;text-transform:upp
 .brand i{width:30px;height:30px;border-radius:10px;background:var(--grad);display:grid;place-items:center;font-style:normal;font-size:16px;box-shadow:0 6px 18px -6px rgba(244,114,182,.9)}
 .topbar .title{font-weight:900;font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 main{flex:1;width:100%;max-width:1000px;margin:0 auto;padding:16px 16px calc(96px + var(--bot))}
-.nav{position:fixed;left:0;right:0;bottom:calc(-1 * var(--vgap));z-index:6;display:grid;grid-template-columns:repeat(3,1fr);padding:6px 12px max(6px, calc(var(--bot) - 16px));background:rgba(15,12,32,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(3,1fr);padding:6px 12px max(6px, calc(var(--bot) - 16px));background:rgba(15,12,32,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line)}
 .nav button{border:0;background:none;color:var(--faint);display:grid;justify-items:center;gap:2px;font-weight:800;font-size:12px;padding:6px;min-height:48px;cursor:pointer;border-radius:12px}
 .nav button[aria-current=page]{color:var(--rose)}
 .nav button[aria-current=page] svg{filter:drop-shadow(0 0 8px rgba(244,114,182,.7))}
-#toast{position:fixed;left:50%;bottom:calc(92px + var(--bot) - var(--vgap));transform:translateX(-50%);z-index:30;background:#2a2150;border-radius:16px;padding:12px 16px;font-weight:800;font-size:15px;line-height:1.4;box-shadow:var(--glow);width:max-content;max-width:min(92vw,520px);text-align:left;display:flex;gap:12px;align-items:center}
+#toast{position:fixed;left:50%;bottom:calc(92px + var(--bot));transform:translateX(-50%);z-index:30;background:#2a2150;border-radius:16px;padding:12px 16px;font-weight:800;font-size:15px;line-height:1.4;box-shadow:var(--glow);width:max-content;max-width:min(92vw,520px);text-align:left;display:flex;gap:12px;align-items:center}
 #toast[hidden]{display:none}
 .modal{position:fixed;inset:0;z-index:40;background:rgba(5,4,12,.72);display:grid;place-items:center;padding:20px}
 .modal-card{width:min(460px,100%);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;background:var(--card);border-radius:22px;padding:22px;box-shadow:var(--glow);display:grid;gap:14px}
@@ -356,6 +356,17 @@ details.item[open] summary::before{transform:rotate(45deg)}
 .dshade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(12,10,26,.25),transparent 25%,rgba(12,10,26,.55) 55%,rgba(12,10,26,.95))}
 .dtext .pill.v{background:rgba(12,10,26,.62);color:#e9d5ff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .dtext h1{text-shadow:0 2px 16px rgba(12,10,26,.7)}
+/* iOS Home Screen quirk: the app area stops short of the screen bottom by the status-bar height and nothing can
+   be drawn there except the page background. Colour that strip like the bar above it and drop the bar's own
+   home-indicator padding, so the two read as one tab bar. */
+html.short{background:#100d22}
+html.short:has(body.playing){background:#151517}
+html.short .nav{padding-bottom:4px;background:#100d22;backdrop-filter:none;-webkit-backdrop-filter:none}
+html.short .composer{padding-bottom:8px}
+html.short body.playing .composer{background:linear-gradient(180deg,rgba(21,21,23,0),#151517 26%)}
+html.short body.playing main{padding-bottom:140px}
+html.short main{padding-bottom:90px}
+html.short #toast{bottom:84px} html.short body.playing #toast{bottom:140px} html.short .bgind{bottom:78px}
 .rbtns{display:flex;gap:8px;margin-top:8px}.rbtns .btn{flex:1}
 label.field{display:grid;gap:7px;margin-top:20px}
 label.field>span:first-child{font-weight:800;font-size:15px;color:var(--ink)}
@@ -472,12 +483,14 @@ body.playing .tbl .tr{border-color:#2e2e33}
 <script src="js/app.js"></script>
 <script>
 /* iOS Home Screen apps sometimes get a viewport shorter than the screen by the status-bar height, leaving a
-   band under bottom-pinned bars. Measure it and push those bars down to the real edge. */
+   strip under bottom-pinned bars that only the page background can paint. Detect it (see html.short). */
 (function () {
   const fix = () => {
     const sa = !!(navigator.standalone || matchMedia('(display-mode: standalone)').matches);
     const gap = sa && innerHeight > innerWidth ? Math.round(screen.height - innerHeight) : 0;
-    document.documentElement.style.setProperty('--vgap', gap > 10 && gap < 140 ? gap + 'px' : '0px');
+    const on = gap > 10 && gap < 140;
+    document.documentElement.style.setProperty('--vgap', on ? gap + 'px' : '0px');
+    document.documentElement.classList.toggle('short', on);
   };
   fix(); addEventListener('resize', fix); addEventListener('orientationchange', () => setTimeout(fix, 300));
 })();
