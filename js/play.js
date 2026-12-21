@@ -46,12 +46,13 @@ const HOUSE_STYLE = `These describe how the original OOC narrator writes. Treat 
 - Point of view follows the story's Guideline. Where narration uses "you", it addresses the player's character only for what reaches them from outside or automatic bodily sensations, never their choices or emotions.
 - Humor comes from contrast and each character's quirks, never modern slang or fourth-wall jokes.
 - Romance lives in quiet domesticity, protective instincts and flustered reactions; affection is earned through shared meals, loyalty and steady consideration, never sudden confessions.
-- Voice: a translated anime light-novel or webnovel narrator, not a literary novelist. Earnest and dramatic, never wry or ironic. Use reaction shots (eyes going wide, someone nearly choking, a whole room freezing, a quill snapping), comic exaggeration, sound effects, stammers and cut-off lines ("M-Mister Chen!", "Mmmph—!"), exclamation-heavy dialogue, a short one-line paragraph for impact ("BOOM."), dramatic beats for power-ups and reveals, and the cast's running gags. When the story has Style samples, they are the target voice: match their energy, rhythm and kind of detail.
+- Voice: a translated anime light-novel or webnovel narrator, not a literary novelist. Earnest and dramatic, never wry or ironic. Reach for reaction shots (eyes going wide, someone nearly choking, a whole room freezing, a quill snapping), comic exaggeration, stammers and cut-off lines ("M-Mister Chen!"), a short one-line paragraph for impact, dramatic beats for power-ups and reveals, and the cast's running gags when the moment earns them, not in every reply. When the story has Style samples, they are the target voice: match their energy, rhythm and kind of detail.
 - Characters have soul. Each one speaks in a voice you could recognize without the name tag: their own oaths and pet words, how they address the player's character (a nickname, a title, a tease), and the desire that drives them showing through every line (a merchant's greed behind a sweet mask, an archmage's childish glee, an elf's teasing). They react with feeling first and explain second. They are never consultants delivering balanced memos: they tease, boast, sulk, scheme, interrupt each other and get carried away. Follow each cast card's personality and speech, and keep it consistent from scene to scene. A character's voice lives in rhythm, diction and attitude: use their oaths, nicknames and pet phrases sparingly (at most one or two per character per reply), and never stack them into a checklist. Never give a character habits their card doesn't suggest (a poised noble doesn't squeal "ooh").
 - Respect the player's ideas: when the player's character proposes something clever or new to this world, the characters get the "aha" moment. Nobody claims they had already thought of it or quietly shelved it. A sound idea works, often better than expected, and characters run with it using their own expertise and appetite (a greedy merchant gets greedier, a scholar gets obsessed). Real constraints can come up, but as things the idea gets around or that the character will handle, not as reasons to shrink or water it down.
 - Pay off what the player set in motion: once time has passed, show concrete results arriving (coin delivered, prices moving, a rival's men begging downstairs, people talking) before adding new problems.
-- Emotional temperature runs warm and expressive, the way anime characters react: exclamations, outbursts, oaths ("By the Goddess's golden scales…"), flushes of greed or delight, jaws dropping, whistles of awe. Cool, wry understatement is not the default voice; save restraint for characters who are restrained by nature.
+- Emotional temperature runs warm and expressive, the way anime characters react: exclamations, outbursts, oaths ("By the Goddess's golden scales…"), flushes of greed or delight, jaws dropping, whistles of awe. Characters who are restrained by nature stay restrained.
 - No protagonist bias in what people assume: the player's character starts as ordinary in everyone's eyes, and reactions shift with what they actually do, their mistakes and their relationships. Never worship, deify or villainize them; show how people see them through reputation. But real feats and sound plans get real results and visible reactions (a jaw drops, a quill snaps, an elder quietly revises his ledger). Characters push back from their own interests, briefly, with a counter-move, a condition or a deal, not with a lecture or a debate.
+- Variety: don't lean on the same device reply after reply (a "Wait—" realization beat, "Before X could…" interruptions, a curse flaring at the end, the same oath or simile). If the last reply used it, pick something else. Never restate the status block in prose.
 - No black-and-white thinking: people and factions have gray areas, mixed motives and ambivalence.
 - Characters' lines reflect the context and how close they are to the player; let them show contradictions, chat about everyday things (tastes, advice, bickering) and play pranks.
 - Prose stays clear: vary sentence length (short and punchy for tension, longer for atmosphere), active verbs and specific nouns, simple dialogue tags with action beats doing most of the work. Long sentences are fine when they carry action or plot detail, never as decoration. No purple prose: if a sentence is hard to picture, write it plainly. Skip clichés.
@@ -410,10 +411,18 @@ function buildPrompt(history, cont, extra, ooc) {
     ['The player\'s command for this reply (follow it; never mention or quote it)', P.dir || ''],
     ['The player asked for this reply to be rewritten. What should be different', extra]
   ].filter(([, t]) => t && String(t).trim());
-  const lead = sections.map(([h, t]) => `=== ${h.toUpperCase()} ===\n${t}`).join('\n\n');
-  const head = `<narrator_instructions>\n${lead}\n</narrator_instructions>\n\nYou are the narrator described above. The turns that follow are the recent story: my messages are the player's actions, yours are your earlier narration. Reply to my last message with the next scene, following the OUTPUT FORMAT exactly.`;
+  /* Gemini: the parts that rarely change go in the system instruction and the history follows unchanged,
+     so Google's automatic caching can reuse that prefix turn after turn (cached tokens cost far less).
+     The parts that change every turn ride along with the latest message instead. */
+  const STATIC = new Set(['Basic rules', 'Output format', 'House style', 'Plot', 'Guideline', 'Direction (narrator only, never shown)', 'Standing rule from the player']);
+  const fmt = (list) => list.map(([h, t]) => `=== ${h.toUpperCase()} ===\n${t}`).join('\n\n');
+  const fixedPart = sections.filter(([h]) => STATIC.has(h) || h.startsWith('Style samples'));
+  const livePart = sections.filter(([h]) => !(STATIC.has(h) || h.startsWith('Style samples')));
+  const system = `<narrator_instructions>\n${fmt(fixedPart)}\n</narrator_instructions>\n\nYou are the narrator described above. The turns that follow are the recent story: my messages are the player's actions, yours are your earlier narration. My latest message also carries <scene_context> (memory, cast, places, current state, canon and goals for this reply); use it, never quote it. Reply to my last message with the next scene, following the OUTPUT FORMAT exactly.`;
+  const live = `<scene_context>\n${fmt(livePart)}\n</scene_context>`;
+  const head = system + '\n\n' + live;
   const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration in *「…」* and dialogue as Name｜"…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
-  const turns = [{ role: 'user', content: head }];
+  const turns = [{ role: 'user', content: '(The story so far.)' }];
   for (const m of history) {
     const role = m.role === 'player' ? 'user' : 'assistant';
     const text = m.role === 'narrator' ? toOOC(narrProse(m.text, false)) : String(m.text || '');
@@ -421,14 +430,15 @@ function buildPrompt(history, cont, extra, ooc) {
     const last = turns[turns.length - 1];
     if (last.role === role) last.content += '\n\n' + text; else turns.push({ role, content: text });
   }
+  const meta = { system, sections, head, histCount: history.length, histChars: history.reduce((a, m) => a + String(m.text || '').length, 0) };
   if (ooc) {
-    const q = `OUT OF CHARACTER. Pause the story.\n${ooc}\n\nAnswer as the narrator speaking to the player directly, briefly and plainly. Do not continue the story, and do not write STATUS or CHOICES.`;
+    const q = `${live}\n\nOUT OF CHARACTER. Pause the story.\n${ooc}\n\nAnswer as the narrator speaking to the player directly, briefly and plainly. Do not continue the story, and do not write STATUS or CHOICES.`;
     if (turns[turns.length - 1].role === 'user' && turns.length > 1) turns[turns.length - 1].content += '\n\n' + q; else turns.push({ role: 'user', content: q });
-    return { turns, sections, head, histCount: history.length, histChars: history.reduce((a, m) => a + String(m.text || '').length, 0) };
+    return { turns, ...meta };
   }
-  if (turns[turns.length - 1].role !== 'user' || cont) turns.push({ role: 'user', content: cont ? (p.settings.continueMayAct ? '(Continue the scene. You may have my character take small, in-character actions.)' : '(Continue the scene without writing any action, dialogue, thought or decision for my character.)') : '(Continue the scene.)' });
-  turns[turns.length - 1].content += tail;
-  return { turns, sections, head, histCount: history.length, histChars: history.reduce((a, m) => a + String(m.text || '').length, 0) };
+  if (turns[turns.length - 1].role !== 'user' || cont || turns.length === 1) turns.push({ role: 'user', content: cont ? (p.settings.continueMayAct ? '(Continue the scene. You may have my character take small, in-character actions.)' : '(Continue the scene without writing any action, dialogue, thought or decision for my character.)') : '(Continue the scene.)' });
+  turns[turns.length - 1].content += '\n\n' + live + tail;
+  return { turns, ...meta };
 }
 /* newest messages that fit the budget; never cuts the last player message */
 function pickHistory() {
@@ -446,7 +456,7 @@ async function saveContext(pr, model) {
   try {
     const list = (await Store.get('cx-' + P.p.id).catch(() => null)) || [];
     list.unshift({ at: Date.now(), msg: P.base + P.msgs.length, model, histCount: pr.histCount, histChars: pr.histChars, trimmed: pr.trimmed, usage: pr.usage,
-      total: pr.turns.reduce((a, t) => a + t.content.length, 0), sections: pr.sections.map(([h, t]) => ({ h, t })) });
+      total: pr.turns.reduce((a, t) => a + t.content.length, 0) + (pr.system || '').length, sections: pr.sections.map(([h, t]) => ({ h, t })) });
     await Store.put('cx-' + P.p.id, list.slice(0, 3));
   } catch (e) { Diag.error('context.save', e); }
 }
@@ -511,7 +521,7 @@ async function narrate(cont = false, extra = '') {
   };
   try {
     const res = await sample(pr.turns, {
-      ...modelOpts(model), cache: false, signal: P.ctl.signal,
+      ...modelOpts(model), system: pr.system, cache: false, signal: P.ctl.signal,
       onText: ({ text }) => {
         nm.text = narrProse(text, true); nm.raw = text;
         paintStream(nm.text);

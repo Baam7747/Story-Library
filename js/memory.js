@@ -44,7 +44,7 @@ function memorySections(p) {
 function assemble(cont, extra, ooc) {
   const p = P.p;
   const fixed = buildPrompt([], cont, extra, ooc);
-  const fixedChars = fixed.turns.reduce((a, t) => a + t.content.length, 0);
+  const fixedChars = fixed.turns.reduce((a, t) => a + t.content.length, 0) + (fixed.system || '').length;
   const budget = limitOf(p) * 4 - fixedChars;
   const from = coveredUntil(p);
   const raw = P.msgs.filter((m, i) => P.base + i >= from && m.role !== 'ooc' && m.role !== 'ooc-reply');
