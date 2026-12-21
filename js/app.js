@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.6';
+const APP_VERSION = '1.10.7';
 const view = () => $('#view');
 let route = 'library';
 
@@ -184,7 +184,7 @@ async function renderSettings() {
 const SAFETY_LEVELS = [['BLOCK_NONE', 'Off (only Google\'s fixed limits)'], ['BLOCK_ONLY_HIGH', 'Lenient (block only clearly harmful)'], ['BLOCK_MEDIUM_AND_ABOVE', 'Standard'], ['BLOCK_LOW_AND_ABOVE', 'Strict']];
 function modelSelect(id, cur, list, blank) {
   const opts = list.length ? list : (cur ? [{ id: cur, label: cur }] : []);
-  return `<select id="${id}">${blank ? `<option value="">${esc(blank)}</option>` : ''}${opts.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}${m.id !== m.label ? ' · ' + esc(m.id) : ''}</option>`).join('')}</select>`;
+  return `<select id="${id}">${blank ? `<option value="">${esc(blank)}</option>` : ''}${opts.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>`;
 }
 function geminiCard() {
   const c = PLATFORM.cfg(), has = !!c.key, u = PLATFORM.lastUsage();
@@ -192,12 +192,14 @@ function geminiCard() {
   <div class="card glow">
     <p class="muted" style="margin-top:0">The narrator runs on Google Gemini with your own API key. Get one free at aistudio.google.com → Get API key. The key is kept only on this device.</p>
     <label class="field"><span>API key</span><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved · ' + esc('••••' + c.key.slice(-4)) : 'Paste your key'}"></label>
-    <div class="row"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace key' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test key</button>${has ? '<button class="btn ghost bad" id="gForget">Remove key</button>' : ''}</div>
-    <div id="gOut" class="faint" style="margin:10px 2px 0;font-size:14px">${has ? (c.models.length ? c.models.length + ' models available.' : 'Tap Test to load your models.') : 'No key yet.'}</div>
-    <label class="field" style="margin-top:14px"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
-    <label class="field"><span>Background model</span>${modelSelect('gJobs', c.jobs, c.models, 'Same as the narrator')}<span class="hint">Summaries, wiki, keywords and memory. A cheaper Flash model is fine here.</span></label>
-    <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">How readily Gemini blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
-    <label class="field"><span>Narrator thinking</span><select id="gThink">${[['minimal', 'Off (like OOC: fastest, cheapest)'], ['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'minimal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Gemini thinks before it writes; thinking is billed like output. Background jobs never think.</span></label>
+    <div class="keyrow"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test</button></div>
+    <div class="keymeta"><span id="gOut" class="faint">${has ? (c.models.length ? c.models.length + ' models available' : 'Tap Test to load your models') : 'No key yet'}</span>${has ? '<button class="link" id="gForget">Remove key</button>' : ''}</div>
+    <div class="subh">Models</div>
+    <label class="field" style="margin-top:12px"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
+    <label class="field"><span>Background model</span>${modelSelect('gJobs', c.jobs, c.models, 'Same as the narrator')}<span class="hint">Summaries, wiki, keywords and memory. A cheaper model is fine here.</span></label>
+    <div class="subh">Writing</div>
+    <label class="field" style="margin-top:12px"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">How readily Gemini blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
+    <label class="field"><span>Narrator thinking</span><select id="gThink">${[['minimal', 'Off (like OOC: fastest, cheapest)'], ['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'minimal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Gemini thinks before it writes; thinking is billed like output. Background jobs use as little as the model allows.</span></label>
     ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(u.model)}${u.usage ? ' · ' + (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + ((u.usage.candidatesTokenCount || 0) + (u.usage.thoughtsTokenCount || 0)).toLocaleString() + ' out tokens' : ''}${u.usd != null ? ' · about $' + u.usd.toFixed(3) : ''}</p>` : ''}
     <p class="faint" id="gSpend" style="font-size:13px;margin:4px 0 0"></p>
   </div>`;
@@ -238,7 +240,7 @@ function claudeCard() {
   <div class="card">
     <p class="muted" style="margin-top:0">Stories, transcripts and change cards that Claude sends arrive here automatically, locked with a passphrase Claude gives you in chat.</p>
     <label class="field"><span>Passphrase</span><input id="cpPass" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved' : 'Type the passphrase from Claude'}"></label>
-    <div class="row"><button class="btn primary" id="cpSave">${ICON.key} ${has ? 'Replace' : 'Save'}</button><button class="btn ghost" id="cpCheck">${ICON.pulse} Check now</button></div>
+    <div class="keyrow"><button class="btn primary" id="cpSave">${ICON.key} ${has ? 'Replace' : 'Save'}</button><button class="btn ghost" id="cpCheck">${ICON.pulse} Check now</button></div>
     <div id="cpOut" class="faint" style="margin:10px 2px 0;font-size:14px">Checking…</div>
   </div>`;
 }
@@ -255,7 +257,7 @@ function backupCard() {
   return `<div class="sec-h" style="margin-top:26px">${ICON.shield} Backup</div>
   <div class="card">
     <p class="muted" style="margin-top:0">Everything lives on this device. Save a backup now and then (stories, playthroughs, memory, wiki and pictures in one file) and keep it in iCloud Drive or Files. Restoring adds the backup's contents to this device.</p>
-    <div class="row"><button class="btn primary" id="bkSave">${ICON.doc} Save backup</button><button class="btn ghost" id="bkLoad">${ICON.plus} Restore from file</button></div>
+    <div class="keyrow"><button class="btn primary" id="bkSave">${ICON.doc} Save backup</button><button class="btn ghost" id="bkLoad">${ICON.plus} Restore</button></div>
     <div id="bkOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
   </div>`;
 }

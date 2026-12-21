@@ -818,17 +818,20 @@ function onFeedClick(e) {
 async function playMenu() {
   const w = document.createElement('div'); w.className = 'modal';
   w.innerHTML = `<div class="modal-card pmenu"><h3>${esc(P.p.name)}</h3>
-    <button class="btn block" data-m="set">${ICON.gear} Playthrough settings</button>
-    <button class="btn block" data-m="rel">${ICON.heart} Relationships</button>
-    <button class="btn block" data-m="sheet">${ICON.user} Character sheet</button>
-    <button class="btn block" data-m="undo" ${Undo.stack.length ? '' : 'disabled'}>↶ Undo ${Undo.stack.length ? esc(Undo.stack[Undo.stack.length - 1].label) : ''}</button>
+    <h4>Story</h4>
     <button class="btn block" data-m="wiki">${ICON.book} Wiki</button>
-    <button class="btn block" data-m="mem">${ICON.brain} Memory and summaries</button>
-    <button class="btn block" data-m="canon">${ICON.key} Locked canon</button>
+    <button class="btn block" data-m="rel">${ICON.heart} Relationships</button>
+    <button class="btn block" data-m="sheet">${ICON.user} My sheet</button>
     <button class="btn block" data-m="goals">✓ Goals${openGoals(P.p).length ? ` (${openGoals(P.p).length})` : ''}</button>
-    <button class="btn block" data-m="ctx">${ICON.brain} Narrator context</button>
+    <h4>Memory</h4>
+    <button class="btn block" data-m="mem">${ICON.brain} Memory</button>
+    <button class="btn block" data-m="canon">${ICON.key} Canon</button>
+    <button class="btn block full" data-m="ctx">${ICON.brain} Narrator context</button>
+    <h4>This playthrough</h4>
+    <button class="btn block" data-m="set">${ICON.gear} Settings</button>
+    <button class="btn block" data-m="undo" ${Undo.stack.length ? '' : 'disabled'}>↶ Undo${Undo.stack.length ? ' ' + esc(Undo.stack[Undo.stack.length - 1].label) : ''}</button>
     <button class="btn block" data-m="rename">${ICON.edit} Rename</button>
-    <button class="btn block" data-m="story">${ICON.book} Open the story</button>
+    <button class="btn block" data-m="story">${ICON.book} Open story</button>
     <button class="btn danger block full" data-m="del">${ICON.trash} Delete playthrough</button>
     <button class="btn ghost block full" data-m="x">Close</button></div>`;
   document.body.appendChild(w);
