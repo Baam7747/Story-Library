@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.35';
+const APP_VERSION = '1.10.36';
 const view = () => $('#view');
 let route = 'library';
 
@@ -313,8 +313,8 @@ const Cloud = (() => {
   const fromB64 = (b) => { const s = atob(b.replace(/\s/g, '')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
   const zip = async (text) => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
   const unzip = async (u8) => new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  async function head(c) {
-    const ref = await gh(c, `/git/ref/heads/${c.branch || 'main'}`, { soft: true });
+  async function head(c, at) {
+    const ref = at ? { object: { sha: at } } : await gh(c, `/git/ref/heads/${c.branch || 'main'}`, { soft: true });
     if (!ref) return null;
     const commit = await gh(c, `/git/commits/${ref.object.sha}`);
     const tree = await gh(c, `/git/trees/${commit.tree.sha}?recursive=1`);
@@ -384,11 +384,27 @@ const Cloud = (() => {
     meta.at = at; meta.ids = ids;
     await commit(c, h, [{ path: 'save/library.json.gz', sha: lb.sha }, { path: 'save/meta.json', content: JSON.stringify(meta) }], `Save ${new Date(at).toLocaleString()}`);
     await PLATFORM.kvPut('cloud', { ...c, last: at, sync: at });
+    try { await trim(c, h); } catch (e) { Diag.error('cloud trim', e); }   // housekeeping only; the save itself is done
     return `Saved: ${Object.keys(docs).length} records, ${ids.length} pictures (${need.length} new), ${mb(lib.length)}.`;
   }
-  async function peek() {
+  /* keep the last KEEP saves: once history passes twice that, rebuild it from those saves alone so old copies can be cleaned up */
+  const KEEP = 10;
+  async function saves(c) {
+    const list = await gh(c, `/commits?sha=${c.branch || 'main'}&per_page=100`);
+    return (list || []).map((x) => ({ sha: x.sha, tree: x.commit.tree.sha, msg: x.commit.message, at: x.commit.committer && x.commit.committer.date })).filter((x) => /^Save /.test(x.msg));
+  }
+  async function trim(c, h) {
+    const all = await saves(c);
+    if (all.length <= KEEP * 2 || all[0].sha !== h.sha) return;
+    const keep = all.slice(0, KEEP).reverse();
+    let parent = null;
+    for (const x of keep) parent = (await gh(c, '/git/commits', { method: 'POST', body: JSON.stringify({ message: x.msg, tree: x.tree, parents: parent ? [parent] : [] }) })).sha;
+    await gh(c, `/git/refs/heads/${c.branch || 'main'}`, { method: 'PATCH', body: JSON.stringify({ sha: parent, force: true }) });
+    h.sha = parent;
+  }
+  async function peek(at) {
     const c = await conf(); if (!c.repo || !c.token) throw new Error('Sign in first.');
-    const h = await head(c); const meta = h && await readMeta(c, h); if (!meta) throw new Error('No save in the cloud yet.');
+    const h = await head(c, at); const meta = h && await readMeta(c, h); if (!meta) throw new Error('No save in the cloud yet.');
     const lib = meta.lib || await loadLib(c, h); if (!lib) throw new Error('No save in the cloud yet.');
     return { c, h, meta, lib };
   }
@@ -441,7 +457,7 @@ const Cloud = (() => {
     return out.repo;
   }
   async function signOut() { const c = await conf(); await PLATFORM.kvPut('cloud', { last: c.last, sync: c.sync }); }
-  return { conf, save, peek, load, makeLogin, signIn, signOut };
+  return { conf, save, peek, load, saves, makeLogin, signIn, signOut };
 })();
 function bindCloud() {
   const card = $('#ghCard'); if (!card) return;
@@ -453,7 +469,7 @@ function bindCloud() {
       <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Load before you play on a device, Save when you stop. Saves include your settings and Gemini key. Nothing uploads unless you tap Save.</p>
       <div class="keyrow"><button class="btn primary" id="ghSave">${ICON.doc} Save</button><button class="btn ghost" id="ghLoad">${ICON.plus} Load</button></div>
       <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px">${esc(when)}</div>
-      <div class="keyrow" style="margin-top:12px"><button class="btn ghost" id="ghOutBtn">Sign out</button><button class="btn ghost" id="ghPwBtn">Change password</button></div>`
+      <div class="keyrow" style="margin-top:12px"><button class="btn ghost" id="ghOld">Older saves</button><button class="btn ghost" id="ghOutBtn">Sign out</button><button class="btn ghost" id="ghPwBtn">Change password</button></div>`
     : `
       <p class="muted" style="margin-top:0">Sign in to save your stories and playthroughs and pick them up on any device.</p>
       <label class="field"><span>Password</span>${inp('ghPw', 'Your login password', 'password')}</label>
@@ -523,6 +539,26 @@ function bindCloud() {
         say(await Cloud.load(got, say) + ' Reopening…');
         setTimeout(() => location.reload(), 900);
       } catch (e) { Diag.error('cloud load', e); say('Load failed: ' + (e.message || e)); busy(false); }
+    };
+    $('#ghOld').onclick = async () => {
+      const b = $('#ghOld'); b.disabled = true;
+      try {
+        say('Looking up older saves…');
+        const list = await Cloud.saves(c);
+        const host = document.createElement('div'); host.className = 'oldsaves'; b.closest('.keyrow').after(host);
+        host.innerHTML = list.length ? `<p class="faint small" style="margin:12px 2px 6px">Your last ${list.length} saves (at least the 10 newest are always kept). Loading one replaces matching data on this device; your next Save then asks before replacing the newest cloud save.</p>` + list.map((x, i) => `<div class="keyrow" style="margin-top:6px"><span class="small" style="flex:1">${esc(new Date(x.at).toLocaleString())}${i === 0 ? ' · newest' : ''}</span><button class="btn sm ghost" data-old="${esc(x.sha)}">Load</button></div>`).join('') : '<p class="faint small">No saves yet.</p>';
+        say(when);
+        host.onclick = async (e) => {
+          const k = e.target.closest('[data-old]'); if (!k) return;
+          busy(true);
+          try {
+            say('Opening that save…');
+            const got = await Cloud.peek(k.dataset.old);
+            if (!(await dialog({ title: 'Load this older save?', body: `Saved ${new Date(got.lib.at).toLocaleString()}: ${Object.keys(got.lib.docs).length} records. Anything with the same name on this device is replaced, so progress here that you haven't saved is lost.`, ok: 'Load' }))) { say(when); busy(false); return; }
+            say(await Cloud.load(got, say) + ' Reopening…'); setTimeout(() => location.reload(), 900);
+          } catch (err) { Diag.error('cloud load old', err); say('Load failed: ' + (err.message || err)); busy(false); }
+        };
+      } catch (e) { Diag.error('cloud list', e); say('Could not list saves: ' + (e.message || e)); b.disabled = false; }
     };
     $('#ghOutBtn').onclick = async () => { if (await dialog({ title: 'Sign out on this device?', body: 'Your stories stay on this device. Sign in again with your password any time.', ok: 'Sign out' })) { await Cloud.signOut(); draw(); } };
     $('#ghPwBtn').onclick = () => { const host = document.createElement('div'); $('#ghPwBtn').closest('.keyrow').after(host); $('#ghPwBtn').disabled = true; setupForm(host, c); };
