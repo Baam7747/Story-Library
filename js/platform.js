@@ -122,7 +122,7 @@ const PLATFORM = (() => {
     }
     if (contents.length && contents[0].role !== 'user') contents.unshift({ role: 'user', parts: [{ text: '(Begin.)' }] });
     const gen = { maxOutputTokens: (opts && opts.maxTokens) || (json ? 32768 : 16384) };
-    const th = opts && opts.noThinking ? null : thinkingFor(opts._model || '', json || /haiku|sonnet|^job$/.test((opts && opts.model) || ''), opts && opts.thinkFallback);
+    const th = opts && opts.noThinking ? null : thinkingFor(opts._model || '', json || /haiku|sonnet|^job$/.test((opts && opts.model) || ''), (opts && opts.thinkFallback) || noMinimal.has(opts._model || ''));
     if (th) gen.thinkingConfig = th;
     if (opts && typeof opts.temperature === 'number') gen.temperature = opts.temperature;
     if (json) gen.responseMimeType = 'application/json';
@@ -148,6 +148,10 @@ const PLATFORM = (() => {
       if (!text) throw err('refused', 'Gemini stopped the reply (' + reason + ').');
     }
   }
+  /* models that refused the 'minimal' thinking level: remembered so later calls skip the failed first try */
+  const noMinimal = new Set();
+  get('kv', 'noMinimal').then((v) => (v || []).forEach((m) => noMinimal.add(m))).catch(() => {});
+  function rememberNoMinimal(m) { if (noMinimal.has(m)) return; noMinimal.add(m); put('kv', 'noMinimal', [...noMinimal]).catch(() => {}); }
   async function sample(input, opts = {}) {
     if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     const model = pickModel(opts);
@@ -164,7 +168,7 @@ const PLATFORM = (() => {
     }
     if (!r.ok) {
       const e = await httpError(r);
-      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) return sample(input, { ...opts, thinkFallback: true });
+      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) { rememberNoMinimal(model); return sample(input, { ...opts, thinkFallback: true }); }
       if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample(input, { ...opts, noThinking: true });
       throw e;
     }
@@ -221,7 +225,7 @@ const PLATFORM = (() => {
     } catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
     if (!r.ok) {
       const e = await httpError(r);
-      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) return sample.json(input, { ...opts, thinkFallback: true });
+      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) { rememberNoMinimal(model); return sample.json(input, { ...opts, thinkFallback: true }); }
       if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample.json(input, { ...opts, noThinking: true });
       throw e;
     }
