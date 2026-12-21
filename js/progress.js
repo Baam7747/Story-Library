@@ -201,8 +201,7 @@ function openRelPanel() {
       <div class="rbar"><i style="width:${clamp(pct, 2, 100)}%"></i></div>
       <div class="small">${lv?.name ? `<span class="pill v">${esc(lv.name)}</span> ` : ''}${esc(r.blurb || (met ? '' : 'Not met yet'))}</div>
       ${r.log.length ? `<details class="rlog"><summary class="faint small">History (${r.log.length})</summary>${r.log.map((x, i) => [x, i]).reverse().map(([x, i]) => `<div class="small hrow">${x.delta ? `<b class="${x.delta < 0 ? 'neg' : 'posv'}">${x.delta > 0 ? '+' : ''}${x.delta}</b> ` : ''}${esc(x.why || '')}${met ? `<button class="xbtn" data-rlx="${esc(c.id)}" data-i="${i}" aria-label="Remove from history">✕</button>` : ''}</div>`).join('')}</details>` : ''}
-      ${met ? `<button class="btn ghost sm" data-rel-edit="${esc(c.id)}">${ICON.edit} Adjust</button>` : ''}
-      ${P.story.statDefs.length || sheetHas(c.sheet) ? `<button class="btn ghost sm" data-sheet="${esc(c.id)}">Character sheet</button>` : ''}
+      <div class="rbtns">${met ? `<button class="btn ghost sm" data-rel-edit="${esc(c.id)}">${ICON.edit} Adjust</button>` : ''}${P.story.statDefs.length || sheetHas(c.sheet) ? `<button class="btn ghost sm" data-sheet="${esc(c.id)}">Sheet</button>` : ''}</div>
     </div></div>`;
   };
   sheetModal('Relationships', `<div class="list">${known.sort((a, b) => relOf(b).value - relOf(a).value).map((c) => row(c, true)).join('')}

@@ -307,7 +307,7 @@ const PLATFORM = (() => {
   window.claude = { use: async (name) => { await ready; return services[name] || null; } };
 
   return {
-    ready, blobUrl, putBlob, cfg: () => cfg, saveCfg, listModels, exportAll, importAll, usage, persist,
+    ready, blobUrl, putBlob, cfg: () => cfg, modelFor: (m) => pickModel({ model: m }), saveCfg, listModels, exportAll, importAll, usage, persist,
     lastUsage: () => lastUsage, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
   };
 })();

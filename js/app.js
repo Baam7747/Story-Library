@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.6';
 const view = () => $('#view');
 let route = 'library';
 
@@ -34,7 +34,7 @@ function renderLibrary() {
     <article class="scard" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="Open ${esc(s.title)}">
       <div class="scover" style="${s.cover ? `background-image:url('${esc(imgUrl(s.cover))}')` : ''}"></div>
       <div class="sbody"><h3>${esc(s.title)}</h3><p class="muted">${esc(s.tagline || '')}</p>
-      <div class="row">${(s.tags || []).slice(0, 3).map((t) => `<span class="pill v">${esc(t)}</span>`).join('')}<span class="pill">${plays.filter((p) => p.storyId === s.id).length} runs</span></div></div>
+      <div class="row">${(s.tags || []).slice(0, 3).map((t) => `<span class="pill v">${esc(t)}</span>`).join('')}<span class="pill">${((n) => `${n} ${n === 1 ? 'run' : 'runs'}`)(plays.filter((p) => p.storyId === s.id).length)}</span></div></div>
     </article>`).join('');
   view().innerHTML = `
   <style>
@@ -161,7 +161,8 @@ async function renderSettings() {
     </dl>
   </div>
 
-  <div class="sec-h" style="margin-top:26px">${ICON.shield} Save safety test</div>
+  <details class="diag"${Diag.errors.length ? ' open' : ''}><summary class="sec-h" style="margin-top:26px">${ICON.pulse} Diagnostics${Diag.errors.length ? ` <span class="pill b">${Diag.errors.length} error${Diag.errors.length === 1 ? '' : 's'}</span>` : ''}</summary>
+  <div class="sec-h" style="margin-top:16px">${ICON.shield} Save safety test</div>
   <div class="card">
     <p class="muted" style="margin-top:0">Writes a large test record, makes a restore point, saves a newer copy, then cuts a save off halfway on purpose. It passes if the app still loads the last good copy and the restore point.</p>
     <button class="btn primary block" id="runTest" ${Store.mode === 'cloud' ? '' : 'disabled'}>${ICON.spark} Run save test</button>
@@ -173,7 +174,8 @@ async function renderSettings() {
   <div class="card"><div class="log">${esc((boot?.steps || Diag.steps).map((s) => `${String(s.t).padStart(5)} ms  ${s.step}${s.info ? '  ' + JSON.stringify(s.info) : ''}`).join('\n'))}</div></div>
 
   <div class="sec-h" style="margin-top:26px">${ICON.pulse} Error log</div>
-  <div class="card">${Diag.errors.length ? `<div class="log">${esc(Diag.errors.map((e) => `${e.at}  [${e.where}] ${e.msg}`).join('\n'))}</div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>`;
+  <div class="card">${Diag.errors.length ? `<div class="log">${esc(Diag.errors.map((e) => `${e.at}  [${e.where}] ${e.msg}`).join('\n'))}</div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>
+  </details>`;
   $('#runTest')?.addEventListener('click', runSelfTest);
   bindGemini(); bindClaude(); bindBackup();
 }
@@ -190,7 +192,7 @@ function geminiCard() {
   <div class="card glow">
     <p class="muted" style="margin-top:0">The narrator runs on Google Gemini with your own API key. Get one free at aistudio.google.com → Get API key. The key is kept only on this device.</p>
     <label class="field"><span>API key</span><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved · ' + esc('••••' + c.key.slice(-4)) : 'Paste your key'}"></label>
-    <div class="row"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace key' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test and load models</button>${has ? '<button class="btn ghost bad" id="gForget">Remove key</button>' : ''}</div>
+    <div class="row"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace key' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test key</button>${has ? '<button class="btn ghost bad" id="gForget">Remove key</button>' : ''}</div>
     <div id="gOut" class="faint" style="margin:10px 2px 0;font-size:14px">${has ? (c.models.length ? c.models.length + ' models available.' : 'Tap Test to load your models.') : 'No key yet.'}</div>
     <label class="field" style="margin-top:14px"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
     <label class="field"><span>Background model</span>${modelSelect('gJobs', c.jobs, c.models, 'Same as the narrator')}<span class="hint">Summaries, wiki, keywords and memory. A cheaper Flash model is fine here.</span></label>

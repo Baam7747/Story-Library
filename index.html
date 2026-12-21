@@ -353,7 +353,11 @@ details.item[open] summary::before{transform:rotate(45deg)}
 .link{border:0;background:none;color:var(--faint);font-size:13px;cursor:pointer;padding:4px;min-height:32px}
 .clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .dhero{position:relative;border-radius:24px;overflow:hidden;min-height:320px;display:flex;align-items:flex-end;background:var(--cover,linear-gradient(150deg,#3b2470,#1a1236)) center/cover;box-shadow:var(--glow)}
-.dshade{position:absolute;inset:0;background:linear-gradient(180deg,transparent 30%,rgba(12,10,26,.95))}
+.dshade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(12,10,26,.25),transparent 25%,rgba(12,10,26,.55) 55%,rgba(12,10,26,.95))}
+.dtext .pill.v{background:rgba(12,10,26,.62);color:#e9d5ff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.dtext h1{text-shadow:0 2px 16px rgba(12,10,26,.7)}
+.rbtns{display:flex;gap:8px;margin-top:8px}.rbtns .btn{flex:1}
+details.diag>summary{list-style:none;cursor:pointer}details.diag>summary::-webkit-details-marker{display:none}details.diag>summary::after{content:'▸';margin-left:auto;color:var(--muted);transition:transform .2s}details.diag[open]>summary::after{transform:rotate(90deg)}
 .dtext{position:relative;padding:22px;display:grid;gap:8px}.dtext h1{font-size:clamp(30px,7vw,44px)}.dtext p{margin:0;color:#e6dcff}
 .castrow{display:flex;gap:14px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:none}
 .cchip{display:grid;justify-items:center;gap:6px;font-weight:800;font-size:13px;flex:none;width:72px;text-align:center}
@@ -383,13 +387,14 @@ body.playing #pstat{top:calc(64px + var(--ios) + var(--top))}
 .icon-btn.send.stop{background:#3a1328;color:#ffd1dc}
 .composer{background:linear-gradient(180deg,rgba(21,21,23,0),#151517 26%)}
 .chips{gap:8px}
-.chip{display:flex;align-items:stretch;gap:8px;padding:0;background:none;box-shadow:none;border-radius:0}
+.chip{display:flex;align-items:stretch;gap:0;padding:0;background:#1d1d20;box-shadow:none;border-radius:12px}
 .chip button{border:0;cursor:pointer;color:inherit}
-.chip .cedit{flex:none;width:44px;border-radius:12px;background:#1d1d20;color:#8b8b93;display:grid;place-items:center}
+.chip .cedit{flex:none;width:40px;border-radius:12px 0 0 12px;background:none;color:#6f6f77;display:grid;place-items:center}
 .chip .cedit svg{width:18px;height:18px}
-.chip .ctext{flex:1;text-align:left;background:#1d1d20;border-radius:12px;padding:10px 14px;font:15px/1.45 "Noto Serif",Georgia,serif;color:#9a98a2}
+.chip .ctext{flex:1;text-align:left;background:none;border-radius:0;padding:10px 4px;font:15px/1.45 "Noto Serif",Georgia,serif;color:#9a98a2}
 .chip .ctext i{font-style:normal;color:#cfcfd4} .chip .ctext q{color:#f2f2f4;font-weight:400}
-.chip .cgo{flex:none;width:44px;border-radius:12px;background:#1d1d20;color:#8b8b93;font-size:18px}
+.chip .cgo{flex:none;width:40px;border-radius:0 12px 12px 0;background:none;color:#8b8b93;font-size:18px}
+.chip .cedit:active,.chip .cgo:active{background:#2a2a2f}
 @media (max-width:700px){
   body.playing .sport,body.playing .splace{margin-left:-16px;margin-right:-16px;border-radius:0;box-shadow:none}
 }

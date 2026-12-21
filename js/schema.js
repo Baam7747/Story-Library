@@ -19,7 +19,7 @@ const FORMAT = 1;
 const BLOCK = 20; // messages per stored block = messages per chapter
 
 const MODELS = [
-  { id: 'default', label: 'Default narrator', desc: 'The narrator model chosen in Settings' }
+  { id: 'default', label: 'Default narrator', desc: 'from Settings' }
 ];
 /* filled from the Gemini models your key can use (Settings → Gemini) */
 function setModels(list) {

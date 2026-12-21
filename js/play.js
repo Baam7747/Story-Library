@@ -866,7 +866,7 @@ async function openContextViewer() {
   const tok = (n) => '~' + Math.round(n / 4).toLocaleString() + ' tokens';
   const body = (v) => {
     const max = Math.max(...v.sections.map((s) => s.t.length), v.histChars, 1);
-    return `<dl class="kv"><dt>Model</dt><dd>${esc(MODELS.find((m) => m.id === v.model)?.label || v.model || 'auto')}</dd>
+    return `<dl class="kv"><dt>Model</dt><dd>${esc(window.PLATFORM ? PLATFORM.modelFor(v.model || '') : (v.model || 'auto'))}</dd>
       <dt>Total sent</dt><dd>${v.total.toLocaleString()} characters · ${tok(v.total)}</dd>
       <dt>Story history</dt><dd>${v.histCount} raw messages · ${v.histChars.toLocaleString()} characters${v.trimmed ? ` · ${v.trimmed} older left out` : ''}</dd>
       ${v.usage != null ? `<dt>Context used</dt><dd>${Math.round(v.usage * 100)}% of ${limitOf(P.p).toLocaleString()} tokens</dd>` : ''}
