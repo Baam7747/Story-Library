@@ -12,14 +12,14 @@ const DETAIL = {
   detailed: { label: 'Detailed', saved: '~50% saved', ratio: 0.50 }
 };
 const ARCS_SENT = 3;            // newest arcs sent in full; older ones live in "story so far"
-const LIMIT_MIN = 16000, LIMIT_MAX = 62000;   // tokens; the narrator call caps at about 64k
+const LIMIT_MIN = 16000, LIMIT_MAX = 300000, LIMIT_DEFAULT = 150000;   // tokens; Gemini caches the unchanged start of each request, so long context stays affordable
 const M = { busy: false, step: '', err: '' };
 
 const tokOf = (chars) => Math.round(chars / 4);
 const words = (s) => String(s || '').split(/\s+/).filter(Boolean).length;
 function memOf(p) { p.memory = p.memory || {}; const m = p.memory; m.chapters = m.chapters || []; m.arcs = m.arcs || []; if (m.saga === undefined) m.saga = null; return m; }
 function rawKeepOf(p) { return Number(p.settings.rawKeep) === 10 ? 10 : 20; }
-function limitOf(p) { return clamp(Number(p.settings.contextLimit) || 60000, LIMIT_MIN, LIMIT_MAX); }
+function limitOf(p) { const v = Number(p.settings.contextLimit); return clamp(!v || v === 60000 ? LIMIT_DEFAULT : v, LIMIT_MIN, LIMIT_MAX); }   // 60000 was the old default
 
 /* ---------- what the narrator reads from memory ---------- */
 function coveredUntil(p) {
@@ -297,7 +297,7 @@ function openMemory() {
   let dirty = false;
   bindForm(body, st, (path, v) => {
     dirty = true;
-    if (path === 'contextLimit') { st.contextLimit = clamp(Number(v) || 60000, LIMIT_MIN, LIMIT_MAX); }
+    if (path === 'contextLimit') { st.contextLimit = clamp(Number(v) || LIMIT_DEFAULT, LIMIT_MIN, LIMIT_MAX); }
   });
   body.addEventListener('change', (e) => { if (e.target.closest('[data-bind]')) { PlayStore.saveMeta(); draw(); } });
   body.addEventListener('click', async (e) => {
