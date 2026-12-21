@@ -580,10 +580,12 @@ function renderPlay() {
   view().innerHTML = `<div id="pstat"></div><div id="qPlay"></div><div id="feed" class="feed"></div><div id="chips" class="chips"></div>
   <div class="composer" id="composer">
     <div id="cmdList" class="cmdlist" hidden></div>
-    <div class="cbar"><button class="icon-btn slash" id="slashBtn" aria-label="Commands" title="Commands">/</button><button class="oocbtn" id="oocBtn" aria-pressed="false" title="Out-of-character aside">OOC</button><textarea id="say" rows="1" placeholder="What do you do?" aria-label="Your action"></textarea>
-    <button class="icon-btn send" id="sendBtn" aria-label="Send">${ICON.send}</button></div>
+    <div class="cbar ooc-box"><textarea id="say" rows="1" placeholder="What do you do?" aria-label="Your action"></textarea>
+    <div class="crow"><button class="icon-btn slash" id="slashBtn" aria-label="Commands" title="Commands">/</button><button class="oocbtn" id="oocBtn" aria-pressed="false" title="Out-of-character aside">OOC</button><span class="grow"></span>
+    <button class="icon-btn send" id="sendBtn" aria-label="Send">${ICON.send}</button></div></div>
   </div>`;
   const say = $('#say');
+  keepComposerAboveKeyboard();
   const grow = () => { say.style.height = 'auto'; say.style.height = Math.min(160, say.scrollHeight) + 'px'; };
   say.value = p.draft || '';
   say.addEventListener('input', () => { grow(); p.draft = say.value; sendLook(); paintCmdList(); });
@@ -814,6 +816,16 @@ function onFeedClick(e) {
   if (window.getSelection && String(window.getSelection()).length) return;
   const mel = e.target.closest('.msg[data-i]');
   if (mel) toggleTools(mel);
+}
+/* iOS: keep the composer sitting on top of the keyboard, like OOC's, instead of scrolling away with the page */
+function keepComposerAboveKeyboard() {
+  const vv = window.visualViewport; if (!vv || keepComposerAboveKeyboard.on) return; keepComposerAboveKeyboard.on = true;
+  const place = () => {
+    const c = document.getElementById('composer'); if (!c) return;
+    const off = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    c.style.transform = off > 0 ? `translateY(${-off}px)` : '';
+  };
+  vv.addEventListener('resize', place); vv.addEventListener('scroll', place); window.addEventListener('scroll', place, { passive: true });
 }
 async function playMenu() {
   const w = document.createElement('div'); w.className = 'modal';
