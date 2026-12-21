@@ -376,6 +376,15 @@ html.short #toast{bottom:84px} html.short body.playing #toast{bottom:140px} html
 .ooc-box .send{width:40px;height:40px;min-height:40px;border-radius:11px;background:#f2f2f4!important;color:#151517!important}
 .ooc-box .send.stop{background:#3a1328!important;color:#ffd1dc!important}
 .ooc-box .send svg{width:20px;height:20px}
+/* Play screen: the story scrolls inside its own pane and the composer sits under it in the normal flow
+   (like OOC), so it never floats or lags, and iOS lifts it with the keyboard on its own. */
+html:has(body.playing),body.playing{height:100%;overflow:hidden}
+body.playing #app{height:100%;min-height:0}
+body.playing main#view{flex:1;min-height:0;width:100%;max-width:none;margin:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 16px;display:flex;flex-direction:column}
+body.playing main#view>*{width:100%;max-width:760px;margin-left:auto;margin-right:auto}
+body.playing #pstat{position:sticky;top:0!important;margin:0 -16px 10px!important;max-width:none;width:auto}
+body.playing .feed{flex:none}
+body.playing .composer{position:sticky;bottom:0;left:auto;right:auto;margin-top:auto;padding:10px 0 max(10px, calc(var(--bot) - 12px));transform:none!important}
 .rbtns{display:flex;gap:8px;margin-top:8px}.rbtns .btn{flex:1}
 label.field{display:grid;gap:7px;margin-top:20px}
 label.field>span:first-child{font-weight:800;font-size:15px;color:var(--ink)}

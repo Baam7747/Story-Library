@@ -515,6 +515,7 @@ async function narrate(cont = false, extra = '') {
       }
     });
     const { prose, status, choices } = parseReply(res.text);
+    await typerDrain();   // let the reveal finish before the final render
     nm.text = prose; delete nm.raw; delete nm.partial;
     if (res.truncated) nm.partial = true;
     if (status && typeof status === 'object') {
@@ -535,6 +536,7 @@ async function narrate(cont = false, extra = '') {
     nm.partial = true;
     if (!nm.text.trim() && e?.code !== 'cancelled') { /* keep an empty, retryable placeholder */ }
   }
+  typerReset();
   P.busy = false; P.ctl = null; P.dir = ''; P.dirLabel = '';
   if (P.saving) await P.saving;
   if (!nm.text.trim()) P.msgs.pop();                 // nothing written: drop the empty reply, keep the player's message
@@ -585,7 +587,6 @@ function renderPlay() {
     <button class="icon-btn send" id="sendBtn" aria-label="Send">${ICON.send}</button></div></div>
   </div>`;
   const say = $('#say');
-  keepComposerAboveKeyboard();
   const grow = () => { say.style.height = 'auto'; say.style.height = Math.min(160, say.scrollHeight) + 'px'; };
   say.value = p.draft || '';
   say.addEventListener('input', () => { grow(); p.draft = say.value; sendLook(); paintCmdList(); });
@@ -764,7 +765,7 @@ function renderFeed(stick) {
   chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div>`; }).join('');
   const send = $('#sendBtn');
   sendLook();
-  if (stick) requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+  if (stick) requestAnimationFrame(() => { const v = document.getElementById('view'); v.scrollTo(0, v.scrollHeight); });
 }
 /* send button: Stop while writing, Continue when the box is empty after a reply, otherwise Send */
 function sendLook() {
@@ -781,7 +782,32 @@ let paintQ = null;
 /* 'thinking' placeholder with a live seconds counter (P.t0 is set when a reply starts) */
 const THINK_HTML = (label = 'The narrator is thinking…') => `<p class="think">${label} <span class="tsec">${P.t0 ? Math.floor((Date.now() - P.t0) / 1000) : 0}s</span></p>`;
 setInterval(() => { if (!P.busy || !P.t0) return; const s = Math.floor((Date.now() - P.t0) / 1000) + 's'; document.querySelectorAll('.think .tsec').forEach((e) => { e.textContent = s; }); }, 250);
+/* Gemini streams in large chunks, so the reply would land in a few big jumps. Reveal it at a steady
+   reading pace instead: the shown length eases toward what has arrived, a little faster when far behind. */
+const Typer = { target: '', shown: 0, raf: 0, waiters: [] };
+function typerReset() { Typer.target = ''; Typer.shown = 0; if (Typer.raf) cancelAnimationFrame(Typer.raf); Typer.raf = 0; Typer.waiters.splice(0).forEach((f) => f()); }
+function typerCut(t, n) {
+  let s = t.slice(0, n);
+  const open = s.lastIndexOf('[['); if (open > s.lastIndexOf(']]')) s = s.slice(0, open);   // never show half a picture tag
+  return s;
+}
+function typerStep() {
+  Typer.raf = 0;
+  const left = Typer.target.length - Typer.shown;
+  if (left > 0) {
+    Typer.shown += Math.max(3, Math.ceil(left / 24));   // ~60 fps: catches up in well under a second
+    paintNow(typerCut(Typer.target, Typer.shown));
+  }
+  if (Typer.shown < Typer.target.length) Typer.raf = requestAnimationFrame(typerStep);
+  else Typer.waiters.splice(0).forEach((f) => f());
+}
+function typerDrain(ms = 2500) { return Typer.shown >= Typer.target.length ? Promise.resolve() : new Promise((res) => { Typer.waiters.push(res); setTimeout(res, ms); }); }
 function paintStream(text) {
+  if (text.length < Typer.shown) Typer.shown = 0;   // a new reply
+  Typer.target = text;
+  if (!Typer.raf) Typer.raf = requestAnimationFrame(typerStep);
+}
+function paintNow(text) {
   if (paintQ) { paintQ.text = text; return; }
   paintQ = { text };
   requestAnimationFrame(() => {
