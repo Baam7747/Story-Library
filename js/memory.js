@@ -12,14 +12,14 @@ const DETAIL = {
   detailed: { label: 'Detailed', saved: '~50% saved', ratio: 0.50 }
 };
 const ARCS_SENT = 3;            // newest arcs sent in full; older ones live in "story so far"
-const LIMIT_MIN = 16000, LIMIT_MAX = 300000, LIMIT_DEFAULT = 150000;   // tokens; Gemini caches the unchanged start of each request, so long context stays affordable
+const LIMIT_MIN = 16000, LIMIT_MAX = 300000, LIMIT_DEFAULT = 60000;   // tokens; higher is allowed but costs more per turn
 const M = { busy: false, step: '', err: '' };
 
 const tokOf = (chars) => Math.round(chars / 4);
 const words = (s) => String(s || '').split(/\s+/).filter(Boolean).length;
 function memOf(p) { p.memory = p.memory || {}; const m = p.memory; m.chapters = m.chapters || []; m.arcs = m.arcs || []; if (m.saga === undefined) m.saga = null; return m; }
 function rawKeepOf(p) { return Number(p.settings.rawKeep) === 10 ? 10 : 20; }
-function limitOf(p) { const v = Number(p.settings.contextLimit); return clamp(!v || v === 60000 ? LIMIT_DEFAULT : v, LIMIT_MIN, LIMIT_MAX); }   // 60000 was the old default
+function limitOf(p) { return clamp(Number(p.settings.contextLimit) || LIMIT_DEFAULT, LIMIT_MIN, LIMIT_MAX); }
 
 /* ---------- what the narrator reads from memory ---------- */
 function coveredUntil(p) {
@@ -285,7 +285,7 @@ function openMemory() {
           <div class="seg">${[10, 20].map((n) => `<button class="${rawKeepOf(p) === n ? 'on' : ''}" data-me="raw" data-v="${n}"><b>${n}</b><span>${n === 10 ? 'Leaner' : 'Default'}</span></button>`).join('')}</div></label>
         <label class="f">Arc size<span class="hint">Chapters per arc.</span>
           <div class="seg">${[5, 6, 7, 8, 9, 10].map((n) => `<button class="${(st.arcSize || 10) === n ? 'on' : ''}" data-me="arc" data-v="${n}"><b>${n}</b></button>`).join('')}</div></label>
-        ${field(st, 'Context limit (tokens)', 'contextLimit', { kind: 'number', hint: `${LIMIT_MIN.toLocaleString()}–${LIMIT_MAX.toLocaleString()}. Lower is faster and cheaper; higher keeps more raw messages.` })}
+        ${field(st, 'Context limit (tokens)', 'contextLimit', { kind: 'number', hint: `${LIMIT_MIN.toLocaleString()}–${LIMIT_MAX.toLocaleString()}. Lower is faster and cheaper; higher keeps more raw messages but costs more every turn.` })}
         <button class="btn primary block" data-me="now" ${M.busy ? 'disabled' : ''}>${ICON.spark} Summarize now${el.length ? ` (${el.length} ready)` : ''}</button>
       </div>
       <div class="tabs" style="margin-top:16px">${[['chapters', 'Chapters'], ['arcs', 'Arcs'], ['saga', 'Story so far']].map(([k, t]) => `<button class="tab" data-me="tab" data-v="${k}" aria-selected="${tab === k}">${t}</button>`).join('')}</div>

@@ -87,7 +87,7 @@ function newPlay(story, opening, name) {
     msgCount: 0, branchOf: null, personaId: story.personas[0]?.id || null,
     settings: {
       model: 'default', length: 'medium', continueMayAct: false,
-      guidance: '', standingRule: '', contextLimit: 150000,
+      guidance: '', standingRule: '', contextLimit: 60000,
       detail: 'balanced', autoSummarize: true, arcSize: 10,
       jobs: { ...JOB_MODELS }, archivistEvery: 4, auditEvery: 8, paused: false
     },
@@ -140,7 +140,7 @@ function normalizePlay(p) {
   const d = newPlay({ id: p.storyId, rev: 1, title: '', personas: [] });
   const out = { ...d, ...p };
   out.settings = { ...d.settings, ...(p.settings || {}), jobs: { ...JOB_MODELS, ...((p.settings || {}).jobs || {}) } };
-  if (Number(out.settings.contextLimit) === 60000) out.settings.contextLimit = 150000;   // old default
+  if (Number(out.settings.contextLimit) === 150000) out.settings.contextLimit = 60000;   // undo a short-lived 150k default
   out.wiki = { ...d.wiki, ...(p.wiki || {}) };
   out.memory = { ...d.memory, ...(p.memory || {}) };
   out.format = FORMAT;
