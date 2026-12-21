@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.25';
+const APP_VERSION = '1.10.26';
 const view = () => $('#view');
 let route = 'library';
 
@@ -279,6 +279,8 @@ function backupCard() {
 }
 
 /* ---------- Cloud save: one commit per save. save/library.json.gz holds every record; pictures are save/pictures/<id>, uploaded once ---------- */
+/* app settings kept outside the records: Gemini key, models, thinking, safety, Claude passphrase, and which models refuse 'minimal' */
+const SYNC_KV = ['gemini', 'noMinimal'];
 const Cloud = (() => {
   const API = 'https://api.github.com';
   const conf = async () => (await PLATFORM.kvGet('cloud')) || {};
@@ -335,7 +337,8 @@ const Cloud = (() => {
     for (const id of ids) if (!types[id]) types[id] = old[id] || 'image/webp';
     say('Uploading stories and playthroughs…');
     const at = Date.now();
-    const lib = await zip(JSON.stringify({ app: 'story-library', format: 1, at, version: APP_VERSION, docs, pictures: ids, types }));
+    const settings = {}; for (const k of SYNC_KV) { const v = await PLATFORM.kvGet(k); if (v != null) settings[k] = v; }
+    const lib = await zip(JSON.stringify({ app: 'story-library', format: 1, at, settings, version: APP_VERSION, docs, pictures: ids, types }));
     const lb = await gh(c, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: toB64(lib), encoding: 'base64' }) });
     entries.push({ path: 'save/library.json.gz', mode: '100644', type: 'blob', sha: lb.sha });
     const tree = await gh(c, '/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: h.tree, tree: entries }) });
@@ -360,6 +363,7 @@ const Cloud = (() => {
     }
     say('Restoring stories and playthroughs…');
     const r = await PLATFORM.importAll({ app: 'story-library', docs: lib.docs, blobs: {} });
+    for (const k of SYNC_KV) if (lib.settings && lib.settings[k] != null) await PLATFORM.kvPut(k, lib.settings[k]);
     await PLATFORM.kvPut('cloud', { ...(await conf()), sync: lib.at, last: lib.at });
     return `Loaded ${r.docs} records and ${miss.length} pictures.`;
   }
@@ -399,7 +403,7 @@ function bindCloud() {
     const c = await Cloud.conf();
     const when = c.last ? 'Last synced ' + new Date(c.last).toLocaleString() : 'Not synced on this device yet.';
     card.innerHTML = c.token ? `
-      <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Load before you play on a device, Save when you stop. Nothing uploads unless you tap Save.</p>
+      <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Load before you play on a device, Save when you stop. Saves include your settings and Gemini key. Nothing uploads unless you tap Save.</p>
       <div class="keyrow"><button class="btn primary" id="ghSave">${ICON.doc} Save</button><button class="btn ghost" id="ghLoad">${ICON.plus} Load</button></div>
       <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px">${esc(when)}</div>
       <div class="keyrow" style="margin-top:12px"><button class="btn ghost" id="ghOutBtn">Sign out</button><button class="btn ghost" id="ghPwBtn">Change password</button></div>`
