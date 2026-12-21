@@ -32,7 +32,7 @@ Action the player might take. || What they might say.
 STATUS: valid JSON on one line; keep the same date, time and location formats as the current state. present = characters physically in the scene (not the player), each with 2 emoji for their current mood toward the player. schedule = the next 1-2 upcoming items. The story's Guideline may ask for more STATUS fields; add them to the same JSON.
 CHOICES: exactly 3 lines, written in first person as the player would type them, "Action || Speech" with no quote marks: (1) composed or practical, (2) warm or personal, (3) bold or teasing.`;
 
-const LENGTHS = { short: '200-350 words, about 3-5 short paragraphs', medium: '350-600 words, usually 5-8 short-to-medium paragraphs with 2-4 dialogue lines', long: '600-900 words, about 8-12 paragraphs' };
+const LENGTHS = { short: '200-350 words, about 3-5 short paragraphs', medium: '350-600 words, usually 5-8 paragraphs of 3-6 sentences with 2-4 dialogue lines', long: '600-900 words, about 8-12 paragraphs' };
 /* the OOC narrator's shape, shared by every story (each story's Guideline adds its own flavor) */
 /* OOC sends no house style: the voice comes from the model and the story's own prompt. These are only
    the few general rules OOC itself adds (its guard rules, scene pacing, growth notices), plus this app's
@@ -42,7 +42,7 @@ const HOUSE_STYLE = `- Length: follow "Reply length" under Current state.
 - Never describe or infer the player character's dialogue, emotions or thoughts, and never quote or restate their lines. Final decisions on voluntary, reversible things (choices, payments, answers, where to go) belong to the player; other characters may still take the initiative.
 - Forbidden: offering choice lists inside the scene; cliché constructions such as "not A, but B" (use rich, varied vocabulary instead); bare appearance descriptions.
 - Don't over-interpret the player character's intent; show it as a character's personal read. No deifying or vilifying them and no dramatic exaggeration about them: show how people see them through reputation shifts.
-- Characters keep realistic priorities and biases, and know only what they saw, heard or could plausibly have heard through rumor; information never jumps between people who weren't there.
+- Characters act on their own agency, keep realistic priorities and biases, and hold onto their personality and convictions: nobody abandons their ideology because of one conversation. They know only what they saw, heard or could plausibly have heard; they stay aware of time and distance, rumors arrive late and carry uncertainty, and information never jumps between people who weren't there.
 - Scene pacing: bring the characters and the player's character together if they are apart and the story needs it. Never repeat a conflict or complaint more than twice. When the story stalls, bring in one outside event that fits the world.
 - Relationship blurbs: one emoji plus a label of 14 characters or less describing the bond, e.g. 😐 Acquaintance, 💼 Work, 🙂 Light liking, 😀 Clear liking, 😄 Strong liking, 🤝 Friend, 😳 Romantically aware, ☺️ Romantic interest, 💓 Lovers (only after a confession).`;
 const HISTORY_CHARS = 90000;   // raw history budget until summaries arrive in step 7
