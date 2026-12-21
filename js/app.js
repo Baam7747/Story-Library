@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.8';
+const APP_VERSION = '1.10.9';
 const view = () => $('#view');
 let route = 'library';
 
@@ -150,7 +150,7 @@ function screenInfo() {
     `visualViewport: ${vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' offsetTop ' + Math.round(vv.offsetTop) : 'n/a'}`,
     `doc clientHeight: ${document.documentElement.clientHeight}  body: ${document.body.clientHeight}`,
     `safe area top ${top} bottom ${bot}`,
-    `nav: ${nav ? `top ${Math.round(nav.top)} bottom ${Math.round(nav.bottom)} height ${Math.round(nav.height)}` : 'none'}`].join('\n');
+    `nav: ${nav ? `top ${Math.round(nav.top)} bottom ${Math.round(nav.bottom)} height ${Math.round(nav.height)}` : 'none'}`, `bar shift: ${getComputedStyle(document.documentElement).getPropertyValue('--vgap').trim() || '0px'}`].join('\n');
 }
 async function renderSettings() {
   const boot = await Store.get('diag-boot').catch(() => null);
