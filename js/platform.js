@@ -283,6 +283,11 @@ const PLATFORM = (() => {
     for (const id of ids) { const bl = await get('blobs', id); blobs[id] = { type: bl.type, data: await b64(bl) }; n++; if (onProgress) onProgress(n, ids.length); }
     return { app: 'story-library', format: 1, at: Date.now(), docs, blobs };
   }
+  async function exportAllDocs() {
+    const d = await idb(), docs = {};
+    await new Promise((res, rej) => { const t = d.transaction('docs', 'readonly'); const c = t.objectStore('docs').openCursor(); c.onsuccess = () => { const cur = c.result; if (!cur) return; docs[cur.key] = cur.value; cur.continue(); }; t.oncomplete = res; t.onerror = () => rej(t.error); });
+    return docs;
+  }
   async function importAll(pack, onProgress) {
     if (!pack || pack.app !== 'story-library' || !pack.docs) throw new Error('That file is not a Story Library backup.');
     const d = await idb();
@@ -312,6 +317,7 @@ const PLATFORM = (() => {
 
   return {
     ready, blobUrl, putBlob, cfg: () => cfg, modelFor: (m) => pickModel({ model: m }), saveCfg, listModels, exportAll, importAll, usage, persist,
+    docsAll: async () => (await exportAllDocs()), blobIds: () => keys('blobs'), blobB64: async (id) => { const bl = await get('blobs', id); return bl ? { type: bl.type, data: await b64(bl) } : null; },
     lastUsage: () => lastUsage, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
   };
 })();

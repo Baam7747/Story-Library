@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.23';
+const APP_VERSION = '1.10.24';
 const view = () => $('#view');
 let route = 'library';
 
@@ -191,7 +191,7 @@ async function renderSettings() {
   <div class="card">${Diag.errors.length ? `<div class="log">${esc(Diag.errors.map((e) => `${e.at}  [${e.where}] ${e.msg}`).join('\n'))}</div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>
   </details>`;
   $('#runTest')?.addEventListener('click', runSelfTest);
-  bindGemini(); bindClaude(); bindBackup();
+  bindGemini(); bindClaude(); bindBackup(); bindCloud();
 }
 
 /* ---------- Settings → Gemini ---------- */
@@ -273,7 +273,126 @@ function backupCard() {
     <p class="muted" style="margin-top:0">Everything lives on this device. Save a backup now and then (stories, playthroughs, memory, wiki and pictures in one file) and keep it in iCloud Drive or Files. Restoring adds the backup's contents to this device.</p>
     <div class="keyrow"><button class="btn primary" id="bkSave">${ICON.doc} Save backup</button><button class="btn ghost" id="bkLoad">${ICON.plus} Restore</button></div>
     <div id="bkOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
+  </div>
+  <div class="sec-h" style="margin-top:26px">${ICON.shield} Cloud save (GitHub)</div>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Saves everything to a <b>private</b> GitHub repository, only when you tap Save. Load brings it back here or onto another device. Your Gemini key and this GitHub token are never uploaded.</p>
+    <label class="field"><span>Repository</span><input id="ghRepo" placeholder="Baam7747/story-saves" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label class="field"><span>Access token</span><input id="ghTok" type="password" placeholder="github_pat_…" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <div class="keyrow"><button class="btn primary" id="ghSave">${ICON.doc} Save to GitHub</button><button class="btn ghost" id="ghLoad">${ICON.plus} Load</button></div>
+    <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
   </div>`;
+}
+
+/* ---------- Cloud save: one commit per save. save/library.json.gz holds every record; pictures are save/pictures/<id>, uploaded once ---------- */
+const Cloud = (() => {
+  const API = 'https://api.github.com';
+  const conf = async () => (await PLATFORM.kvGet('cloud')) || {};
+  async function gh(c, path, opt = {}) {
+    const r = await fetch(`${API}/repos/${c.repo}${path}`, { ...opt, headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
+    if (r.status === 404 && opt.soft) return null;
+    if (r.status === 409 && opt.soft) return null;   // empty repository
+    if (!r.ok) {
+      let m = ''; try { m = (await r.json()).message || ''; } catch (_) {}
+      if (r.status === 401) throw new Error('GitHub did not accept the token. Make a new one and paste it in.');
+      if (r.status === 404) throw new Error(`Can't see ${c.repo}. Check the name, and that the token was given access to it.`);
+      if (r.status === 403) throw new Error('The token is missing write access. Give it Contents: Read and write on this repository.');
+      throw new Error(`GitHub ${r.status}: ${m}`);
+    }
+    return r.status === 204 ? null : r.json();
+  }
+  const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const fromB64 = (b) => { const s = atob(b.replace(/\s/g, '')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  const zip = async (text) => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const unzip = async (u8) => new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  async function head(c) {
+    const ref = await gh(c, `/git/ref/heads/${c.branch || 'main'}`, { soft: true });
+    if (!ref) return null;
+    const commit = await gh(c, `/git/commits/${ref.object.sha}`);
+    const tree = await gh(c, `/git/trees/${commit.tree.sha}?recursive=1`);
+    const files = {}; for (const t of tree.tree || []) if (t.type === 'blob') files[t.path] = t.sha;
+    return { sha: ref.object.sha, tree: commit.tree.sha, files };
+  }
+  async function save(say) {
+    const c = await conf(); if (!c.repo || !c.token) throw new Error('Fill in the repository and token first.');
+    await Store.flush();
+    say('Checking GitHub…');
+    let h = await head(c);
+    if (!h) {   // brand-new empty repository: make a first commit so there is a branch
+      await gh(c, '/contents/README.md', { method: 'PUT', body: JSON.stringify({ message: 'Start Story Library saves', content: btoa('Story Library cloud saves. Load them from the app: Settings, Cloud save.\n') }) });
+      h = await head(c); if (!h) throw new Error('Could not start the repository.');
+    }
+    const docs = await PLATFORM.docsAll(), ids = await PLATFORM.blobIds();
+    const types = {}, entries = [];
+    const need = [];
+    for (const id of ids) { if (!h.files['save/pictures/' + id]) need.push(id); }
+    let n = 0;
+    for (const id of need) {
+      const b = await PLATFORM.blobB64(id); if (!b) continue;
+      types[id] = b.type;
+      const blob = await gh(c, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: b.data, encoding: 'base64' }) });
+      entries.push({ path: 'save/pictures/' + id, mode: '100644', type: 'blob', sha: blob.sha });
+      say(`Uploading new pictures ${++n} / ${need.length}…`);
+    }
+    // picture types: keep earlier ones from the last save
+    let old = {}; try { old = (await loadLib(c, h)).types || {}; } catch (_) {}
+    for (const id of ids) if (!types[id]) types[id] = old[id] || 'image/webp';
+    say('Uploading stories and playthroughs…');
+    const lib = await zip(JSON.stringify({ app: 'story-library', format: 1, at: Date.now(), version: APP_VERSION, docs, pictures: ids, types }));
+    const lb = await gh(c, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: toB64(lib), encoding: 'base64' }) });
+    entries.push({ path: 'save/library.json.gz', mode: '100644', type: 'blob', sha: lb.sha });
+    if (h.files['save/library.json.gz'] === lb.sha && !need.length) { await PLATFORM.kvPut('cloud', { ...c, last: Date.now() }); return 'Already up to date.'; }
+    const tree = await gh(c, '/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: h.tree, tree: entries }) });
+    const d = new Date();
+    const cm = await gh(c, '/git/commits', { method: 'POST', body: JSON.stringify({ message: `Save ${d.toLocaleString()}`, tree: tree.sha, parents: [h.sha] }) });
+    await gh(c, `/git/refs/heads/${c.branch || 'main'}`, { method: 'PATCH', body: JSON.stringify({ sha: cm.sha }) });
+    await PLATFORM.kvPut('cloud', { ...c, last: Date.now() });
+    return `Saved: ${Object.keys(docs).length} records, ${ids.length} pictures (${need.length} new), ${Math.round(lib.length / 1024)} KB.`;
+  }
+  async function loadLib(c, h) {
+    const sha = h.files['save/library.json.gz']; if (!sha) return null;
+    const b = await gh(c, `/git/blobs/${sha}`);
+    return JSON.parse(await unzip(fromB64(b.content)));
+  }
+  async function peek() { const c = await conf(); if (!c.repo || !c.token) throw new Error('Fill in the repository and token first.'); const h = await head(c); const lib = h && await loadLib(c, h); if (!lib) throw new Error('No save in that repository yet.'); return { c, h, lib }; }
+  async function load({ c, h, lib }, say) {
+    let n = 0; const miss = (lib.pictures || []).filter((id) => !PLATFORM.blobUrl(id) && h.files['save/pictures/' + id]);
+    for (const id of miss) {
+      const b = await gh(c, `/git/blobs/${h.files['save/pictures/' + id]}`);
+      await PLATFORM.putBlob(id, new Blob([fromB64(b.content)], { type: (lib.types || {})[id] || 'image/webp' }));
+      say(`Downloading pictures ${++n} / ${miss.length}…`);
+    }
+    say('Restoring stories and playthroughs…');
+    const r = await PLATFORM.importAll({ app: 'story-library', docs: lib.docs, blobs: {} });
+    return `Loaded ${r.docs} records and ${miss.length} pictures.`;
+  }
+  return { conf, save, peek, load };
+})();
+function bindCloud() {
+  const out = $('#ghOut'); if (!out) return;
+  const say = (t) => { out.textContent = t; };
+  Cloud.conf().then((c) => { $('#ghRepo').value = c.repo || ''; if (c.token) $('#ghTok').placeholder = 'Saved (paste to replace)'; if (c.last) say('Last saved ' + new Date(c.last).toLocaleString()); });
+  const keep = async () => {
+    const c = await Cloud.conf(), repo = $('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), tok = $('#ghTok').value.trim();
+    await PLATFORM.kvPut('cloud', { ...c, repo, ...(tok ? { token: tok } : {}) }); $('#ghRepo').value = repo; $('#ghTok').value = ''; if (tok) $('#ghTok').placeholder = 'Saved (paste to replace)';
+  };
+  const busy = (on) => { $('#ghSave').disabled = on; $('#ghLoad').disabled = on; };
+  $('#ghSave').onclick = async () => {
+    busy(true);
+    try { await keep(); say(await Cloud.save(say)); } catch (e) { Diag.error('cloud save', e); say('Save failed: ' + (e.message || e)); }
+    busy(false);
+  };
+  $('#ghLoad').onclick = async () => {
+    busy(true);
+    try {
+      await keep(); say('Checking GitHub…');
+      const got = await Cloud.peek();
+      const when = new Date(got.lib.at).toLocaleString();
+      if (!(await dialog({ title: 'Load the cloud save?', body: `Saved ${when}: ${Object.keys(got.lib.docs).length} records, ${(got.lib.pictures || []).length} pictures. Anything with the same name on this device is replaced by the cloud copy, so unsaved progress here since then is lost.`, ok: 'Load' }))) { say(''); busy(false); return; }
+      say(await Cloud.load(got, say) + ' Reopening…');
+      setTimeout(() => location.reload(), 900);
+    } catch (e) { Diag.error('cloud load', e); say('Load failed: ' + (e.message || e)); busy(false); }
+  };
 }
 /* a story moved from the Claude version of the app: records saved through Store, index cards merged */
 async function importRecords(pack, out) {
