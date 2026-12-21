@@ -102,12 +102,13 @@ const PLATFORM = (() => {
   }
   const SAFETY_CATS = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'];
   /* thinking: Gemini 3+ takes a level, 2.5 takes a token budget; other models get nothing */
-  function thinkingFor(model, light) {
-    const want = light ? 'off' : (cfg.thinking || 'low');
+  function thinkingFor(model, light, fallback) {
+    let want = light ? 'off' : (cfg.thinking || 'low');
+    if (fallback && want === 'minimal') want = 'low';   // model refused 'minimal'
     const v = (model.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1];
     const n = v ? parseFloat(v) : (/^gemini-(?!pro-latest|flash)[a-z]/.test(model) || /gemini-(pro|flash)-latest/.test(model) ? 4 : 0); /* named models like gemini-helium are Gemini 4+ */
-    if (n >= 3) return { thinkingLevel: want === 'default' ? 'high' : 'low' };
-    if (n >= 2.5) { if (want === 'default') return { thinkingBudget: -1 }; if (want === 'off' && !/pro/.test(model)) return { thinkingBudget: 0 }; return { thinkingBudget: /pro/.test(model) ? 128 : 1024 }; }
+    if (n >= 3) return { thinkingLevel: want === 'default' ? 'high' : want === 'minimal' ? 'minimal' : 'low' };
+    if (n >= 2.5) { if (want === 'default') return { thinkingBudget: -1 }; if ((want === 'off' || want === 'minimal') && !/pro/.test(model)) return { thinkingBudget: 0 }; return { thinkingBudget: /pro/.test(model) ? 128 : 1024 }; }
     return null;
   }
   function body(input, opts, json) {
@@ -121,7 +122,7 @@ const PLATFORM = (() => {
     }
     if (contents.length && contents[0].role !== 'user') contents.unshift({ role: 'user', parts: [{ text: '(Begin.)' }] });
     const gen = { maxOutputTokens: (opts && opts.maxTokens) || (json ? 32768 : 16384) };
-    const th = opts && opts.noThinking ? null : thinkingFor(opts._model || '', json || /haiku|sonnet|^job$/.test((opts && opts.model) || ''));
+    const th = opts && opts.noThinking ? null : thinkingFor(opts._model || '', json || /haiku|sonnet|^job$/.test((opts && opts.model) || ''), opts && opts.thinkFallback);
     if (th) gen.thinkingConfig = th;
     if (opts && typeof opts.temperature === 'number') gen.temperature = opts.temperature;
     if (json) gen.responseMimeType = 'application/json';
@@ -163,6 +164,7 @@ const PLATFORM = (() => {
     }
     if (!r.ok) {
       const e = await httpError(r);
+      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) return sample(input, { ...opts, thinkFallback: true });
       if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample(input, { ...opts, noThinking: true });
       throw e;
     }
