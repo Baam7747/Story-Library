@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.7';
+const APP_VERSION = '1.10.8';
 const view = () => $('#view');
 let route = 'library';
 
@@ -140,6 +140,18 @@ function playRow(p, s) {
 }
 
 /* ---------- settings and diagnostics ---------- */
+function screenInfo() {
+  const pr = document.createElement('div'); pr.style.cssText = 'position:fixed;left:0;top:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);visibility:hidden';
+  document.body.appendChild(pr); const cs = getComputedStyle(pr); const top = cs.paddingTop, bot = cs.paddingBottom; pr.remove();
+  const nav = document.querySelector('.nav')?.getBoundingClientRect();
+  const vv = window.visualViewport;
+  return [`standalone: ${!!(navigator.standalone || matchMedia('(display-mode: standalone)').matches)}`,
+    `screen: ${screen.width}x${screen.height}  inner: ${innerWidth}x${innerHeight}  outer: ${outerHeight}`,
+    `visualViewport: ${vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' offsetTop ' + Math.round(vv.offsetTop) : 'n/a'}`,
+    `doc clientHeight: ${document.documentElement.clientHeight}  body: ${document.body.clientHeight}`,
+    `safe area top ${top} bottom ${bot}`,
+    `nav: ${nav ? `top ${Math.round(nav.top)} bottom ${Math.round(nav.bottom)} height ${Math.round(nav.height)}` : 'none'}`].join('\n');
+}
 async function renderSettings() {
   const boot = await Store.get('diag-boot').catch(() => null);
   const st = await Store.get('selftest').catch(() => null);
@@ -170,6 +182,8 @@ async function renderSettings() {
     <p class="faint" style="font-size:14px;margin-bottom:0">Reload the app afterwards: "Test reloads" should go up by one each time, which shows the test record survived.</p>
   </div>
 
+  <div class="sec-h" style="margin-top:26px">${ICON.pulse} Screen</div>
+  <div class="card"><div class="log" id="scrInfo">${esc(screenInfo())}</div></div>
   <div class="sec-h" style="margin-top:26px">${ICON.pulse} Startup check</div>
   <div class="card"><div class="log">${esc((boot?.steps || Diag.steps).map((s) => `${String(s.t).padStart(5)} ms  ${s.step}${s.info ? '  ' + JSON.stringify(s.info) : ''}`).join('\n'))}</div></div>
 
