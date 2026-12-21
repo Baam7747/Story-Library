@@ -104,10 +104,10 @@ const PLATFORM = (() => {
   /* thinking: Gemini 3+ takes a level, 2.5 takes a token budget; other models get nothing */
   function thinkingFor(model, light, fallback) {
     let want = light ? 'off' : (cfg.thinking || 'minimal');   // OOC runs its narrator with thinking off
-    if (fallback && want === 'minimal') want = 'low';   // model refused 'minimal'
+    if (fallback && (want === 'minimal' || want === 'off')) want = 'low';   // model refused 'minimal'
     const v = (model.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1];
     const n = v ? parseFloat(v) : (/^gemini-(?!pro-latest|flash)[a-z]/.test(model) || /gemini-(pro|flash)-latest/.test(model) ? 4 : 0); /* named models like gemini-helium are Gemini 4+ */
-    if (n >= 3) return { thinkingLevel: want === 'default' ? 'high' : want === 'minimal' ? 'minimal' : 'low' };
+    if (n >= 3) return { thinkingLevel: want === 'default' ? 'high' : (want === 'minimal' || want === 'off') ? 'minimal' : 'low' };   // background jobs: as little thinking as the model allows
     if (n >= 2.5) { if (want === 'default') return { thinkingBudget: -1 }; if ((want === 'off' || want === 'minimal') && !/pro/.test(model)) return { thinkingBudget: 0 }; return { thinkingBudget: /pro/.test(model) ? 128 : 1024 }; }
     return null;
   }
@@ -221,6 +221,7 @@ const PLATFORM = (() => {
     } catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
     if (!r.ok) {
       const e = await httpError(r);
+      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) return sample.json(input, { ...opts, thinkFallback: true });
       if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample.json(input, { ...opts, noThinking: true });
       throw e;
     }
