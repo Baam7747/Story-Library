@@ -26,7 +26,7 @@ async function renderWiki() {
   topbar(title, wkBack);
   if (WK.view === 'char') return renderWikiChar(WK.id);
   const p = P.p, w = wikiOf(p);
-  const met = (c) => !!(p.rels?.[c.id] || w.chars[c.id]);
+  const met = (c) => hasMet(p, c);
   const q = WK.q.toLowerCase();
   const hit = (...xs) => !q || xs.some((x) => String(x || '').toLowerCase().includes(q));
   const cast = P.story.cast.filter((c) => hit(c.name, c.role, c.background));

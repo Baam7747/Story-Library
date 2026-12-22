@@ -188,11 +188,29 @@ function changePills(d) {
   return pills.length ? `<div class="chg">${pills.join('')}</div>` : '';
 }
 
+/* ---------- who the player has met: someone counts once they've spoken in the story ---------- */
+function metIds(p) {
+  if (!Array.isArray(p.met)) {   // first use: everyone the wiki already holds, or whose relationship has actually moved
+    const w = wikiOf(p).chars || {};
+    p.met = P.story.cast.filter((c) => w[c.id] || (p.rels?.[c.id]?.log || []).length).map((c) => c.id);
+  }
+  return p.met;
+}
+function hasMet(p, c) { return metIds(p).includes(c.id); }
+function markSpeakers(p, text) {
+  const ids = metIds(p);
+  for (const line of String(text || '').split('\n')) {
+    const m = line.match(/^\s*(?:💬\s*)?([^|┃｜\n]{1,40}?)\s*[|┃｜]/); if (!m) continue;
+    const who = m[1].replace(/[*_]/g, '').trim().toLowerCase(); if (!who) continue;
+    const c = P.story.cast.find((x) => x.name.toLowerCase() === who || x.name.split(' ')[0].toLowerCase() === who || (x.short || '').toLowerCase() === who);
+    if (c && !ids.includes(c.id)) ids.push(c.id);
+  }
+}
 /* ---------- relationships panel ---------- */
 function openRelPanel() {
   const sc = relScale();
-  const known = P.story.cast.filter((c) => P.p.rels?.[c.id]);
-  const rest = P.story.cast.filter((c) => !P.p.rels?.[c.id]);
+  const known = P.story.cast.filter((c) => hasMet(P.p, c));
+  const rest = P.story.cast.filter((c) => !hasMet(P.p, c));
   const row = (c, met) => {
     const r = met ? relOf(c) : { value: c.rel ?? sc.start, blurb: c.relBlurb || '', log: [] };
     const lv = levelFor(sc.levels, r.value); const pct = Math.round(100 * (r.value - sc.min) / Math.max(1, sc.max - sc.min));

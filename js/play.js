@@ -380,12 +380,7 @@ function statusLine(st) {
 /* when the player hasn't met anyone new for a while, put a few unmet cast members' full profiles in front of
    the narrator with a nudge to work one in. Rotates through the unmet cast so it isn't always the same three */
 const SPOT_AFTER = 12, SPOT_ROTATE = 20;   // in messages: about 6 turns without a new face, new candidates every 10 turns
-function castMet(p, c) {
-  const w = wikiOf(p).chars || {}, r = p.rels?.[c.id];
-  const present = ((p.status || {}).present || []).map((x) => String(typeof x === 'string' ? x : x.name || '').toLowerCase());
-  const keys = [c.name, c.name.split(' ')[0]].map((k) => k.toLowerCase());
-  return !!(w[c.id] || (r && r.log && r.log.length) || present.some((n) => keys.includes(n)));
-}
+function castMet(p, c) { return hasMet(p, c); }
 function spotlightBlock(p) {
   const n = P.base + P.msgs.length, cast = P.story.cast;
   const unmet = cast.filter((c) => !castMet(p, c)), metN = cast.length - unmet.length;
@@ -571,6 +566,7 @@ async function narrate(cont = false, extra = '') {
     await typerDrain();   // let the reveal finish before the final render
     nm.text = prose; delete nm.raw; delete nm.partial;
     if (res.truncated) nm.partial = true;
+    markSpeakers(P.p, nm.text);
     if (status && typeof status === 'object') applyStatus(nm, status, idx);
     else if (!res.truncated) nm.noStatus = true;
     nm.st = clone(P.p.status);
@@ -794,12 +790,12 @@ function infoText() {
   const def = (id) => defs.find((d) => d.id === id);
   const cust = (t) => (sh.custom || []).find((x) => (x.title || '').toLowerCase() === t.toLowerCase())?.text || '-';
   const rels = () => {
-    const met = P.story.cast.filter((c) => { const r = P.p.rels?.[c.id]; return r && (r.blurb || (r.log || []).length); }).map((c) => ({ c, r: relOf(c) })).sort((a, b) => b.r.value - a.r.value).slice(0, 6);
+    const met = P.story.cast.filter((c) => hasMet(P.p, c)).map((c) => ({ c, r: relOf(c) })).sort((a, b) => b.r.value - a.r.value).slice(0, 6);
     return met.length ? met.map(({ c, r }) => `${c.short || c.name} ${r.value}`).join(', ') : '-';
   };
   const st = P.p.status || {};
   const rellines = () => {
-    const met = P.story.cast.filter((c) => { const r = P.p.rels?.[c.id]; return r && (r.blurb || (r.log || []).length); }).map((c) => ({ c, r: relOf(c) })).sort((a, b) => b.r.value - a.r.value);
+    const met = P.story.cast.filter((c) => hasMet(P.p, c)).map((c) => ({ c, r: relOf(c) })).sort((a, b) => b.r.value - a.r.value);
     return met.length ? met.map(({ c, r }) => { const rk = (c.role || '').match(/Rank\s+([A-Z+\-]+)/); return `${c.short || c.name}｜${rk ? rk[1] + '｜' : ''}${r.blurb || r.value}`; }).join('\n') : '-';
   };
   return tpl.replace(/\{(stat|level|custom|money|skills|items|rels|rellines|date|time|weekday|place|schedule|event)(?::([^}]+))?\}/g, (_, k, a) => {
