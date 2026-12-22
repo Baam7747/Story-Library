@@ -402,7 +402,8 @@ function knowledgeBlock(p) {
   if (!scenes.length) return '';
   return `Who was there for each recent scene (oldest first; the last one is the current scene):
 ${scenes.slice(-14).map((g) => `- ${g.day ? g.day + ', ' : ''}${g.loc}: ${[...g.who].join(', ') || 'only ' + me}`).join('\n')}
-Before writing a line for anyone, check this list. If they weren't there, they don't know what happened, what was said, who was present or what ${me} did or carried, unless it was told to them in a scene above. They can react to what they see, smell or hear now, guess (and guess wrong), or ask.`;
+Before writing a line for anyone, check this list. If they weren't there, they don't know what happened, what was said, who was present or what ${me} did or carried, unless it was told to them in a scene above. They can react to what they see, smell or hear now, guess (and guess wrong), or ask.
+Anyone who isn't in the list above hasn't been with ${me} lately: they know only what their own memories and earlier scenes gave them, and have not heard about any scene in this list. If they've only met briefly, they treat ${me} that way, and don't use his name or know his business unless he told them. A secret ${me} keeps, or was asked to keep, stays unknown to the people it's kept from.`;
 }
 /* when the player hasn't met anyone new for a while, put a few unmet cast members' full profiles in front of
    the narrator with a nudge to work one in. Rotates through the unmet cast so it isn't always the same three */
@@ -455,7 +456,7 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Location pictures', placesBlock()],
     ...wikiSections(p, recentText(input)),
     ['Current state', `${statusLine(p.status || {})}\nReply length: ${LENGTHS[p.settings.length] || LENGTHS.medium}\nLAST_IMAGES_SHOWN: ${lastImagesShown()}${storyPlaces().length ? '\nLAST_PLACE_SHOWN: ' + lastPlaceShown() : ''}`],
-    ['Locked canon (never contradict)', (p.canon || []).map((c) => '- ' + c.text).join('\n')],
+    ['Locked canon (never contradict; narrator knowledge, characters don\'t automatically know it)', (p.canon || []).map((c) => '- ' + c.text).join('\n')],
     [`${me?.name || 'The player character'}'s goals (open; push one forward when the scene allows, never force or resolve one off-screen)`, goalsText(p)],
     ['Direction (narrator only, never shown)', s.direction],
     ['Standing rule from the player', p.settings.standingRule],
