@@ -50,7 +50,7 @@ const HOUSE_STYLE = `- Length: follow "Reply length" under Current state.
 - Actions have limits: results follow the character's real skill. Small, everyday or well-within-skill actions simply work, with no complication (their ordinary mana or stamina use is still tracked in STATUS). Risky, flashy or ambitious actions (a fight, magic in public, a bold gamble, something at the edge of their skill) can leave a mark even when they succeed: an injury, noise, a witness, spent mana, a debt, someone's suspicion. Big problems don't dissolve in one line; let them take the turns they need.
 - Use the hidden rules: the player's curses, talents, secrets and the world's laws can create surprises, consequences and small mysteries, not just flavor. Show a recurring effect (a curse, an aura, a habit) in a new way each time or not at all; never reuse the same gag or phrasing from recent replies.
 - Closeness shows: how each character treats the player follows their current relationship level (the "At this level" note in their cast entry), layered on their personality. Show it in small, concrete ways: how close they stand or sit, what they call him, whether they tease, confide, touch his arm, defend him in front of others, notice his moods, save him a seat or keep their guard up. Strangers and the wary stay reserved however charming the player is; a friend acts differently from an acquaintance, and someone close differently again. A shy, proud or prickly character stays that way at every level: closeness changes what they do, not who they are. Let behavior shift gradually as the number changes.
-- Meeting the cast: the player can only build relationships with characters they actually meet, so over time bring the cast members marked "not met yet" (under Cast off-screen) into the story. Do it naturally, never forced: let a meeting grow out of where the player already is and what they're doing (a job, a shop, a street, a mutual acquaintance, a quest, an event), at a moment that fits that character's background, schedule and the story's direction. A lead-in (a rumor, a glimpse, a name mentioned) is optional: use one only when it makes sense, and otherwise just let the meeting happen. One new cast member at a time, with room for the player to engage, and only when the scene has space for it; don't interrupt a tense or important moment just to introduce someone. Minor side characters (clerks, guards, clients) can appear whenever the scene needs them, but they don't replace the cast.
+- Meeting the cast: the player can only build relationships with characters they actually meet, so keep bringing the cast members marked "not met yet" (under Cast off-screen) into the story at a steady pace: roughly one new cast member every several scenes, not one every few days of story time. "Gradually" in a story's direction means one at a time, not rarely. Do it naturally, never forced: let a meeting grow out of where the player already is and what they're doing (a job, a shop, a street, a mutual acquaintance, a quest, an event), at a moment that fits that character's background, schedule and the story's direction. A lead-in (a rumor, a glimpse, a name mentioned) is optional: use one only when it makes sense, and otherwise just let the meeting happen. One new cast member at a time, with room for the player to engage, and only when the scene has space for it; don't interrupt a tense or important moment just to introduce someone. Minor side characters (clerks, guards, clients) can appear whenever the scene needs them, but they don't replace the cast.
 - Endings: vary them. Sometimes a character speaks or acts and waits, sometimes something happens (an arrival, a sound, a reveal), sometimes a quiet beat of narration. A direct question to the player is allowed at most every few replies, never two replies in a row, and never a list of options.
 - Scene pacing: bring the characters and the player's character together if they are apart and the story needs it. Never repeat a conflict or complaint more than twice. When the story stalls, bring in one outside event that fits the world.
 - Relationship blurbs: one emoji plus a label of 14 characters or less describing the bond, e.g. 😐 Acquaintance, 💼 Work, 🙂 Light liking, 😀 Clear liking, 😄 Strong liking, 🤝 Friend, 😳 Romantically aware, ☺️ Romantic interest, 💓 Lovers (only after a confession).`;
@@ -377,6 +377,39 @@ function statusLine(st) {
   return [`Date: ${st.date || '?'} (${st.weekday || '?'}) | Time: ${st.time || '?'}`, `Location: ${st.location || '?'}`,
     st.event && `Event: ${st.event}`, sched && `Schedule: ${sched}`, `Present: ${present || 'nobody else'}`].filter(Boolean).join('\n');
 }
+/* when the player hasn't met anyone new for a while, put a few unmet cast members' full profiles in front of
+   the narrator with a nudge to work one in. Rotates through the unmet cast so it isn't always the same three */
+const SPOT_AFTER = 12, SPOT_ROTATE = 20;   // in messages: about 6 turns without a new face, new candidates every 10 turns
+function castMet(p, c) {
+  const w = wikiOf(p).chars || {}, r = p.rels?.[c.id];
+  const present = ((p.status || {}).present || []).map((x) => String(typeof x === 'string' ? x : x.name || '').toLowerCase());
+  const keys = [c.name, c.name.split(' ')[0]].map((k) => k.toLowerCase());
+  return !!(w[c.id] || (r && r.log && r.log.length) || present.some((n) => keys.includes(n)));
+}
+function spotlightBlock(p) {
+  const n = P.base + P.msgs.length, cast = P.story.cast;
+  const unmet = cast.filter((c) => !castMet(p, c)), metN = cast.length - unmet.length;
+  const sp = p.spot && typeof p.spot === 'object' ? p.spot : (p.spot = { met: metN, mark: n, ids: [], since: n, tried: [] });
+  if (sp.met !== metN) { sp.met = metN; sp.mark = n; sp.ids = []; sp.since = n; }   // someone new was met: reset the clock
+  if (!unmet.length || n - sp.mark < SPOT_AFTER) return '';
+  let pick = unmet.filter((c) => sp.ids.includes(c.id));
+  if (pick.length < Math.min(3, unmet.length) || n - sp.since >= SPOT_ROTATE) {
+    sp.tried = [...new Set([...(sp.tried || []), ...sp.ids])];
+    let fresh = unmet.filter((c) => !sp.tried.includes(c.id));
+    if (fresh.length < 3) { sp.tried = []; fresh = unmet; }
+    // likeliest first: tied to where the player is now, or named early in the story's direction; rulers and dark lords last
+    const loc = String((p.status || {}).location || '').toLowerCase().split(/[^a-z']+/).filter((w) => w.length > 3);
+    const dir = String(P.story.direction || '').slice(0, 900).toLowerCase();
+    const score = (c) => { const txt = [c.role, c.background, c.short].join(' ').toLowerCase(); let v = 0;
+      if (loc.some((w) => txt.includes(w))) v += 3;
+      if (dir.includes(c.name.split(' ')[0].toLowerCase())) v += 2;
+      if (/demon (lord|king)|emperor|empress|\bking\b|\bqueen\b|sealed|dark lord/.test(txt)) v -= 5;
+      return v; };
+    fresh = fresh.map((c, i) => [c, score(c), i]).sort((x, y) => y[1] - x[1] || x[2] - y[2]).map((x) => x[0]);
+    pick = fresh.slice(0, 3); sp.ids = pick.map((c) => c.id); sp.since = n;
+  }
+  return `It has been ${Math.floor((n - sp.mark) / 2)} turns since the player met anyone new from the cast. In this reply or the next, work ONE of these unmet characters into the scene naturally: pick whoever fits the current place, time and situation best (someone whose life would plausibly cross the player's here), and give them a real moment with the player. If none could plausibly appear right now, have the scene move toward a place or event where one of them would be. Skip anyone whose role makes a meeting implausible at this point in the story.\n\n` + pick.map((c) => castBlock(c)).join('\n\n');
+}
 /* builds what the narrator reads. history = messages to send (ending on the player's message) */
 function buildPrompt(history, cont, extra, ooc) {
   const s = P.story, p = P.p, me = persona();
@@ -393,8 +426,9 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Style samples (the target voice: match their energy, cadence, reactions and kind of detail; never reuse their events or lines)', s.styleSamples.filter(Boolean).map((x, i) => `--- Sample ${i + 1} ---\n${toOOC(x)}`).join('\n\n')],
     ['Keyword Book', kw.map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
     ...memorySections(p),
-    ['Cast off-screen', roster.map((c) => `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}${(wikiOf(p).chars || {})[c.id] ? (p.rels?.[c.id] ? ' · relationship ' + p.rels[c.id].value : '') : ' · not met yet'}`).join('\n')],
+    ['Cast off-screen', roster.map((c) => `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}${castMet(p, c) ? (p.rels?.[c.id] ? ' · relationship ' + p.rels[c.id].value : '') : ' · not met yet'}`).join('\n')],
     ['Cast in scene or just mentioned', spot.map((c) => castBlock(c, recentText(input))).join('\n\n') || 'None.'],
+    ['Unmet cast to introduce soon', ooc ? '' : spotlightBlock(p)],
     ['Location pictures', placesBlock()],
     ...wikiSections(p, recentText(input)),
     ['Current state', `${statusLine(p.status || {})}\nReply length: ${LENGTHS[p.settings.length] || LENGTHS.medium}\nLAST_IMAGES_SHOWN: ${lastImagesShown()}${storyPlaces().length ? '\nLAST_PLACE_SHOWN: ' + lastPlaceShown() : ''}`],
@@ -690,6 +724,7 @@ function renderPlay() {
   $('#qPlay').onclick = onQueueClick; paintQueue();
   $('#oocBtn').onclick = () => { const on = $('#oocBtn').getAttribute('aria-pressed') !== 'true'; $('#oocBtn').setAttribute('aria-pressed', on); say.placeholder = on ? 'Ask or tell the narrator, outside the story…' : 'What do you do?'; sendLook(); say.focus(); };
   $('#chips').addEventListener('click', (e) => {
+    if (e.target.closest('[data-cont]')) { if (P.busy) return; say.value = ''; p.draft = ''; return $('#sendBtn').click(); }
     const g = e.target.closest('[data-go]');
     if (g) { if (P.busy) return; say.value = choiceToInput(P.p.choices[+g.dataset.go]); p.draft = say.value; return $('#sendBtn').click(); }
     const b = e.target.closest('[data-choice]'); if (!b) return;
@@ -840,7 +875,7 @@ function renderFeed(stick) {
   if (lastM && lastM.role === 'narrator' && !lastM.partial && !P.busy && lastM.text && !(P.p.choices || []).length && !(lastM.choices || []).length && !lastM._chTried) {
     lastM._chTried = true; fillChoices(lastM).catch((e) => Diag.error('choices', e));   // also covers replies saved before this existed
   }
-  chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><div class="cbody"><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div></div>`; }).join('');
+  chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><div class="cbody"><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div></div>`; }).join('') + '<button class="chip ccont" data-cont aria-label="Continue the scene without acting">▸ <span>Continue</span> <i>let the scene play on</i></button>';
   const send = $('#sendBtn');
   sendLook();
   if (stick) requestAnimationFrame(() => { const v = document.getElementById('view'); v.scrollTo(0, v.scrollHeight); });
