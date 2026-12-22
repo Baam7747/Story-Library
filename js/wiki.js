@@ -172,7 +172,7 @@ Return JSON:
  "menu":["food cooked or eaten, and by whom"],
  "memories":[{"who":"cast_id","text":"what they will remember, in first person from their point of view","keys":["2-4 short trigger words"],"importance":1}],
  "goals":{"add":["a concrete goal the player character clearly took on or the story clearly set for them, under 12 words"],"done":["the exact text of an OPEN GOAL that was achieved in these turns"]}}
-side = named people who are NOT in the cast. goals: add only real, specific aims (a match to win, a promise to keep, a mystery to solve), at most 2, never duplicates of OPEN GOALS; done only when clearly achieved. memories only for cast characters who were there; importance 1 minor, 2 notable, 3 life-changing. Use empty arrays when nothing new.
+side = named people who are NOT in the cast. goals: add only real, specific aims (a match to win, a promise to keep, a mystery to solve), at most 2, never duplicates of OPEN GOALS; done only when clearly achieved. memories only for cast characters who were there; each memory holds only what that character saw, heard or was told in these turns, never what happened in a scene they weren't in; importance 1 minor, 2 notable, 3 life-changing. Use empty arrays when nothing new.
 
 CURRENT WIKI:
 ${wikiCompact(p) || '(empty)'}
@@ -250,7 +250,7 @@ ${turnsText(from, to, 30000)}`);
   },
   async reflection(p, { day, from, to, who }) {
     if (!who.length) return;
-    const r = await jj(p, 'reflection', `The day ${day} has ended in ${storyLine(p)}. For each character below, write 1-2 private reflections they would carry forward: how they now feel about the player character and what from today they will remember. First person, from their own point of view, in their own voice. Only what they actually saw or heard.
+    const r = await jj(p, 'reflection', `The day ${day} has ended in ${storyLine(p)}. For each character below, write 1-2 private reflections they would carry forward: how they now feel about the player character and what from today they will remember. First person, from their own point of view, in their own voice. Only what they actually saw, heard or were told: for scenes they weren't in, they know nothing beyond what someone told them.
 Characters: ${who.map((id) => { const c = P.story.cast.find((x) => x.id === id); return `${id} (${c?.name}; ${c?.personality?.slice(0, 120) || ''})`; }).join('; ')}
 Return JSON: {"memories":[{"who":"cast_id","text":"I …","keys":["2-4 trigger words"],"importance":2}]}
 

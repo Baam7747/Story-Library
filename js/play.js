@@ -42,7 +42,7 @@ const HOUSE_STYLE = `- Length: follow "Reply length" under Current state.
 - Never describe or infer the player character's dialogue, emotions or thoughts, and never quote or restate their lines. Final decisions on voluntary, reversible things (choices, payments, answers, where to go) belong to the player; other characters may still take the initiative.
 - Forbidden: offering choice lists inside the scene; cliché constructions such as "not A, but B" (use rich, varied vocabulary instead); bare appearance descriptions.
 - Don't over-interpret the player character's intent; show it as a character's personal read. No deifying or vilifying them and no dramatic exaggeration about them: show how people see them through reputation shifts.
-- Characters act on their own agency, keep realistic priorities and biases, and hold onto their personality and convictions: nobody abandons their ideology because of one conversation. They know only what they saw, heard or could plausibly have heard; they stay aware of time and distance, rumors arrive late and carry uncertainty, and information never jumps between people who weren't there.
+- Characters act on their own agency, keep realistic priorities and biases, and hold onto their personality and convictions: nobody abandons their ideology because of one conversation. They know only what they saw, heard or could plausibly have heard; they stay aware of time and distance, rumors arrive late and carry uncertainty, and information never jumps between people who weren't there. Everything in the scene context (memory, story log, the player's sheet, secrets, curses, other characters' notes) is for you, not for them: a character only has what is in their own memories plus what they witnessed or were told ("Who knows what" lists who was where). Someone with real sources, such as a spymaster, a ruler or a watching god, may know more, but only what those sources could have learned in the time that passed, incompletely, and the scene shows how they know ("my harbor clerk wrote at noon"). When unsure, have them ask instead of knowing.
 - Like OOC's Apex narrator: set the scene in narration before anyone speaks, so the reader feels the place first. Side characters act on their own motives and move the story along without waiting for the player. Follow the story's prompt closely, keep the formatting clean, and don't derail: stay with the active storylines.
 - One scene per reply: play out the player's action and what it sets off right away, then stop at the next moment where the player would want to act. Don't jump ahead to later scenes, the next day or a new place unless the player asked for it; the story moves forward through what happens inside the scene (someone takes the initiative, something goes wrong, a detail surfaces), never by skipping time. Plant setups before payoffs, escalate gradually, and never force an outcome or decide for the player.
 - Dramatize, don't summarize: no "the walk passed quickly" or "they finished and left". If a stretch isn't worth showing, end the reply before it.
@@ -378,6 +378,32 @@ function statusLine(st) {
   return [`Date: ${st.date || '?'} (${st.weekday || '?'}) | Time: ${st.time || '?'}`, `Location: ${st.location || '?'}`,
     st.event && `Event: ${st.event}`, sched && `Schedule: ${sched}`, `Present: ${present || 'nobody else'}`].filter(Boolean).join('\n');
 }
+/* who was there for each recent scene, worked out from the STATUS and dialogue of past replies, so the narrator
+   doesn't let someone talk about a scene they weren't in. Costs no extra AI call */
+function speakersIn(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) { const m = line.match(/^\s*💬\s*([^|┃｜\n]{1,40}?)\s*[|┃｜]/) || line.match(/^\s*([^|┃｜\n]{1,40}?)\s*[┃｜]/); if (m) out.push(m[1].replace(/[*_]/g, '').trim()); }
+  return out;
+}
+function knowledgeBlock(p) {
+  const me = persona()?.name || 'the player character';
+  const canon = (n) => { const k = String(n || '').trim().toLowerCase(); const c = P.story.cast.find((x) => [x.name, x.short, x.name.split(' ')[0]].filter(Boolean).some((y) => y.toLowerCase() === k)); return c ? c.name.split(' ')[0] : String(n || '').trim(); };
+  const mine = new Set([me, me.split(' ')[0]].map((x) => x.toLowerCase()));
+  const scenes = [];
+  for (const m of P.msgs.slice(-80)) {
+    if (m.role !== 'narrator' || !m.st) continue;
+    const loc = m.st.location || '?', who = new Set();
+    for (const x of Array.isArray(m.st.present) ? m.st.present : []) who.add(canon(typeof x === 'string' ? x : x.name));
+    for (const x of speakersIn(m.text)) who.add(canon(x));
+    let g = scenes[scenes.length - 1];
+    if (!g || g.loc !== loc) scenes.push(g = { loc, day: String(m.st.date || '').split('|')[0].trim(), who: new Set() });
+    for (const x of who) if (x && !mine.has(x.toLowerCase())) g.who.add(x);
+  }
+  if (!scenes.length) return '';
+  return `Who was there for each recent scene (oldest first; the last one is the current scene):
+${scenes.slice(-14).map((g) => `- ${g.day ? g.day + ', ' : ''}${g.loc}: ${[...g.who].join(', ') || 'only ' + me}`).join('\n')}
+Before writing a line for anyone, check this list. If they weren't there, they don't know what happened, what was said, who was present or what ${me} did or carried, unless it was told to them in a scene above. They can react to what they see, smell or hear now, guess (and guess wrong), or ask.`;
+}
 /* when the player hasn't met anyone new for a while, put a few unmet cast members' full profiles in front of
    the narrator with a nudge to work one in. Rotates through the unmet cast so it isn't always the same three */
 const SPOT_AFTER = 12, SPOT_ROTATE = 20;   // in messages: about 6 turns without a new face, new candidates every 10 turns
@@ -425,6 +451,7 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Cast off-screen', roster.map((c) => `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}${castMet(p, c) ? (p.rels?.[c.id] ? ' · relationship ' + p.rels[c.id].value : '') : ' · not met yet'}`).join('\n')],
     ['Cast in scene or just mentioned', spot.map((c) => castBlock(c, recentText(input))).join('\n\n') || 'None.'],
     ['Unmet cast to introduce soon', ooc ? '' : spotlightBlock(p)],
+    ['Who knows what', knowledgeBlock(p)],
     ['Location pictures', placesBlock()],
     ...wikiSections(p, recentText(input)),
     ['Current state', `${statusLine(p.status || {})}\nReply length: ${LENGTHS[p.settings.length] || LENGTHS.medium}\nLAST_IMAGES_SHOWN: ${lastImagesShown()}${storyPlaces().length ? '\nLAST_PLACE_SHOWN: ' + lastPlaceShown() : ''}`],
@@ -446,7 +473,7 @@ function buildPrompt(history, cont, extra, ooc) {
   const system = `<narrator_instructions>\n${fmt(fixedPart)}\n</narrator_instructions>\n\nYou are the narrator described above. The turns that follow are the recent story: my messages are the player's actions, yours are your earlier narration. My latest message also carries <scene_context> (memory, cast, places, current state, canon and goals for this reply); use it, never quote it. Reply to my last message with the next scene, following the OUTPUT FORMAT exactly.`;
   const live = `<scene_context>\n${fmt(livePart)}\n</scene_context>`;
   const head = system + '\n\n' + live;
-  const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration as plain paragraphs and dialogue as 💬 Name | "…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
+  const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration as plain paragraphs and dialogue as 💬 Name | "…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. Characters speak only from what they themselves saw or were told. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
   const turns = [{ role: 'user', content: '(The story so far.)' }];
   const tailN = new Set(history.filter((m) => m.role === 'narrator').slice(-2));   // its own last blocks, as a reminder of the format
   for (const m of history) {
