@@ -1,34 +1,6 @@
 {
  "bundles": [
   {
-   "id": "99933e323972a12f",
-   "file": "99933e323972a12f.bin",
-   "title": "Astra Chronicles",
-   "kind": "records",
-   "bytes": 14864114
-  },
-  {
-   "id": "73f9910340ac8500",
-   "file": "73f9910340ac8500.bin",
-   "title": "Lumencia Academy",
-   "kind": "records",
-   "bytes": 14293957
-  },
-  {
-   "id": "1d4bdf945abdf59d",
-   "file": "1d4bdf945abdf59d.bin",
-   "title": "Arcadia Royal Academy",
-   "kind": "records",
-   "bytes": 17314992
-  },
-  {
-   "id": "97eb28ea60a67098",
-   "file": "97eb28ea60a67098.bin",
-   "title": "Hunter Academy",
-   "kind": "records",
-   "bytes": 10998466
-  },
-  {
    "id": "6dcdeef38f5ca93f",
    "file": "6dcdeef38f5ca93f.bin",
    "title": "Astra Chronicles: latest from OOC",
