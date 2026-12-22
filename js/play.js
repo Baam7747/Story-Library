@@ -720,7 +720,6 @@ function renderPlay() {
   $('#qPlay').onclick = onQueueClick; paintQueue();
   $('#oocBtn').onclick = () => { const on = $('#oocBtn').getAttribute('aria-pressed') !== 'true'; $('#oocBtn').setAttribute('aria-pressed', on); say.placeholder = on ? 'Ask or tell the narrator, outside the story…' : 'What do you do?'; sendLook(); say.focus(); };
   $('#chips').addEventListener('click', (e) => {
-    if (e.target.closest('[data-cont]')) { if (P.busy) return; say.value = ''; p.draft = ''; return $('#sendBtn').click(); }
     const g = e.target.closest('[data-go]');
     if (g) { if (P.busy) return; say.value = choiceToInput(P.p.choices[+g.dataset.go]); p.draft = say.value; return $('#sendBtn').click(); }
     const b = e.target.closest('[data-choice]'); if (!b) return;
@@ -871,7 +870,7 @@ function renderFeed(stick) {
   if (lastM && lastM.role === 'narrator' && !lastM.partial && !P.busy && lastM.text && !(P.p.choices || []).length && !(lastM.choices || []).length && !lastM._chTried) {
     lastM._chTried = true; fillChoices(lastM).catch((e) => Diag.error('choices', e));   // also covers replies saved before this existed
   }
-  chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><div class="cbody"><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div></div>`; }).join('') + '<button class="chip ccont" data-cont aria-label="Continue the scene without acting">▸ <span>Continue</span> <i>let the scene play on</i></button>';
+  chips.innerHTML = P.busy || !lastM || isAside || lastM.role !== 'narrator' || lastM.partial ? '' : (P.p.choices || []).map((c, i) => { const { action, speech } = splitChoice(c); return `<div class="chip"><button class="cedit" data-choice="${i}" aria-label="Edit this choice">${ICON.edit}</button><div class="cbody"><button class="ctext" data-choice="${i}">${action ? `<i>${esc(action)}</i> ` : ''}${speech ? `<q>${esc(speech)}</q>` : ''}</button><button class="cgo" data-go="${i}" aria-label="Send this choice">↑</button></div></div>`; }).join('');
   const send = $('#sendBtn');
   sendLook();
   if (stick) requestAnimationFrame(() => { const v = document.getElementById('view'); v.scrollTo(0, v.scrollHeight); });

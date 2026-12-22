@@ -8,6 +8,8 @@
    the archivist suggests new ones and ticks off finished ones.
    ========================================================= */
 const BUILTIN_CMDS = [
+  { name: 'continue', kind: 'story', hint: 'optional: where it should go', desc: 'Let the scene play on without you acting. Add a note to nudge it.', needs: false, cont: true,
+    prompt: 'Continue the scene in this direction, without my character acting or speaking beyond small, obvious reactions: {input}' },
   { name: 'steer', kind: 'story', hint: 'what should happen next', desc: 'Direct the next reply. Your note stays hidden from the story.', needs: true,
     prompt: 'Write the next scene so that this happens, naturally and in character, without my character acting or speaking unless it is a small, obvious reaction: {input}' },
   { name: 'skip', kind: 'story', hint: 'how much time passes', desc: 'Jump ahead in time, e.g. /skip to the placement sparring.', needs: true,
@@ -44,6 +46,7 @@ async function runCommand(c, arg) {
   const l = P.msgs[P.msgs.length - 1];
   if (l && l.role === 'narrator' && l.partial) return toast('Keep or retry the cut-off reply first.');
   snapshot(label);
+  if (c.cont && !arg) return narrate(true);   // plain continue, same as sending an empty box
   P.dir = fillCmd(c, arg); P.dirLabel = label;
   return narrate(true);
 }
