@@ -284,6 +284,7 @@ async function applyQueued(it) {
     if (nm && nm.role === 'narrator' && !moved) { const before = nm.d; applyStatus(nm, st, idx); if (before && nm.d !== before) { const m = { ...before }; for (const k in nm.d) m[k] = [...(before[k] || []), ...nm.d[k]]; nm.d = m; } nm.st = clone(P.p.status); await PlayStore.saveBlockOf(idx); }
     else applyChanges(st, idx);
     const sh = sheetFor('player');
+    for (const g of it.goals || []) { const x = (P.p.goals || []).find((y) => y.text.includes(g.match)); if (x) { if (g.text) x.text = String(g.text); if (g.done != null) x.done = !!g.done; } }
     for (const c of it.custom || []) { const x = sh.custom.find((y) => y.title === c.title); if (x) x.text = String(c.text); else sh.custom.push({ title: c.title, text: String(c.text) }); }
     await PlayStore.saveMeta(); return;
   }

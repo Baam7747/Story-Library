@@ -458,6 +458,7 @@ function buildPrompt(history, cont, extra, ooc) {
       if (d.stats) st.stats = d.stats.map((x) => ({ who: x.who, stat: x.stat, [x.field === 'cur' ? 'cur' : 'delta']: x.delta, why: x.why }));
       for (const k of ['skills', 'items']) if (d[k]) st[k] = d[k].map((x) => ({ who: x.who, op: x.op, name: x.name }));
       if (d.money) st.money = d.money.map((x) => ({ who: x.who, delta: x.delta, why: x.why }));
+      if (d.custom) st.custom = d.custom.map((x) => ({ who: x.who, title: x.title, text: x.text }));
       text += `\n\n<<<STATUS>>>\n${JSON.stringify(st)}${(m.choices || []).length ? '\n<<<CHOICES>>>\n' + m.choices.join('\n') : ''}`;
     }
     if (!text.trim()) continue;

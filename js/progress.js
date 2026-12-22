@@ -86,7 +86,8 @@ function changeFormat() {
 ${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","delta":1,"why":"what earned it"}] when the player has earned growth through the story (training, a hard fight, real practice). You award growth; the player never spends points. Stat ids: ${defs.map((d) => `${d.id} (${d.name}, ${maxOf(d) === Infinity ? 'no cap' : d.min + '-' + d.max}${stepOf(d) !== CAP ? ', change up to ±' + stepOf(d) + ' per scene' : ''}${d.pool ? ', has a current value: delta changes the maximum' : ''})`).join(', ')}.${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join('/')}, spending or restoring the current amount (a spell's mana cost, a wound, rest, a potion) uses "cur" instead of delta: {"who":"player","stat":"${defs.find((d) => d.pool).id}","cur":-25,"why":"cast Ember Orb"}; it can't go below 0 or above the maximum. Track it every scene: each spell, enchantment, ward or technique that draws on mana costs something, sized to its scale (a light orb a few points, a big blast far more), and wounds cost HP; a night's sleep or real rest restores them (a positive cur).` : ''} who can also be a character id. delta from -${CAP} to +${CAP} unless a stat says otherwise, usually small.\n` : ''}"skills":[{"who":"player","op":"add","name":"…","desc":"…"}] when the player truly learns or masters a new skill or technique (op: add, update or remove).
 "items":[{"who":"player","op":"add","name":"…","desc":"…","qty":1}] when the player gains, uses up or loses an item (op: add, remove or update).
 ${hasMoney() ? `"money":[{"who":"player","delta":-0.5,"why":"what it was for"}] whenever money actually changes hands: buying, paying, earning, a reward, a fine, a gift. ${denomsOf().length > 1 ? `delta is negative when spending; add "unit" with one of ${denomsOf().map((d) => `"${d.sym}" (${d.name || d.sym}, ${d.per === 1 ? 'the main coin' : d.per + ' to one ' + denomsOf().find((x) => x.per === 1)?.sym})`).join(', ')}, e.g. {"who":"player","delta":-12,"unit":"${denomsOf()[denomsOf().length - 1].sym}","why":"a meal"}` : `delta is in ${P.story.currency.name || P.story.currency.symbol} (${P.story.currency.symbol || ''}), may have up to 2 decimals, and is negative when spending`}. Keep prices consistent with the world${P.story.currency.note ? ` (${P.story.currency.note})` : ''}. The player can't spend money they don't have: if the sheet shows too little, the purchase doesn't happen.
-` : ''}Let each character's relationship value, level and the player's sheet shape how people act toward the player and what the player can plausibly do.`;
+` : ''}"custom":[{"who":"player","title":"Rank","text":"the full new line"}] when a line in the character sheet's notes (such as Rank, Title, Affiliation, Quests or Condition) is no longer true: a promotion, a new title or membership, a quest taken, finished or changed, a new condition. Write the whole new line, not just the change.
+Let each character's relationship value, level and the player's sheet shape how people act toward the player and what the player can plausibly do.`;
 }
 
 /* ---------- applying and undoing changes ---------- */
@@ -155,6 +156,15 @@ function applyChanges(x, at) {
       push('money', { who, delta: real, why: String(m.why || '').slice(0, 140) });
     }
   }
+  for (const u of arr(x.custom)) {   // a sheet line such as Rank, Title, Affiliation, Quests or Condition
+    const who = whoKey(u.who || 'player'), title = String(u.title || '').trim(), text = String(u.text ?? '').trim();
+    if (!who || !title) continue;
+    const sh = sheetFor(who), cur = sh.custom.find((y) => String(y.title || '').toLowerCase() === title.toLowerCase());
+    if (cur && cur.text === text) continue;
+    const prev = cur ? cur.text : null;
+    if (cur) cur.text = text; else sh.custom.push({ title, text });
+    push('custom', { who, title: cur ? cur.title : title, text, prev });
+  }
   return Object.keys(d).length ? d : null;
 }
 /* reverses a message's changes (used by edit/delete/regenerate in step 6) */
@@ -167,6 +177,10 @@ function undoChanges(d) {
   }
   for (const m of arr(d.money).slice().reverse()) { const sh = sheetFor(m.who); sh.money = roundMoney((Number(sh.money) || 0) - m.delta); }
   for (const s of arr(d.stats).slice().reverse()) { const st = sheetFor(s.who).stats[s.stat]; if (st) st[s.field] = (Number(st[s.field]) || 0) - s.delta; }
+  for (const u of arr(d.custom).slice().reverse()) {
+    const L = sheetFor(u.who).custom, i = L.findIndex((y) => String(y.title || '').toLowerCase() === String(u.title).toLowerCase());
+    if (u.prev == null) { if (i >= 0) L.splice(i, 1); } else if (i >= 0) L[i].text = u.prev;
+  }
   for (const kind of ['skills', 'items']) {
     for (const k of arr(d[kind]).slice().reverse()) {
       const L = sheetFor(k.who)[kind]; const i = L.findIndex((e) => e.name.toLowerCase() === k.name.toLowerCase());
@@ -184,6 +198,7 @@ function changePills(d) {
     ...arr(d.stats).map((s) => `<span class="pill v" title="${esc(s.why || '')}">▲ ${esc(name(s.who))} ${esc(P.story.statDefs.find((x) => x.id === s.stat)?.name || s.stat)} ${sgn(s.delta)}</span>`),
     ...arr(d.skills).map((k) => `<span class="pill s">✦ ${k.op === 'remove' ? 'Lost' : k.prev ? 'Improved' : 'New skill'}: ${esc(k.name)}</span>`),
     ...arr(d.items).map((k) => `<span class="pill g">◆ ${k.op === 'remove' ? 'Lost' : 'Got'}: ${esc(k.name)}</span>`),
+    ...arr(d.custom).map((k) => `<span class="pill s">✎ ${esc(k.title)}: ${esc(k.text.length > 60 ? k.text.slice(0, 58) + '…' : k.text)}</span>`),
     ...arr(d.money).map((m) => `<span class="pill ${m.delta < 0 ? 'b' : 'g'}" title="${esc(m.why || '')}">● ${esc(name(m.who))} ${m.delta > 0 ? '+' : '−'}${esc(fmtMoney(Math.abs(m.delta)))}${m.why ? ` · ${esc(m.why)}` : ''}</span>`)];
   return pills.length ? `<div class="chg">${pills.join('')}</div>` : '';
 }
