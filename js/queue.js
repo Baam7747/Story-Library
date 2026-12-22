@@ -199,6 +199,9 @@ async function applyStoryEdits(it) {
   if (it.url || it.data !== undefined) {   // big edits live in a file
     edits = (await qPayload(it, 'change file')) || [];
   }
+  for (const id of Object.keys(it.blobs || {})) {   // new pictures the edits point to: {id: {type, data: base64}}
+    const x = it.blobs[id]; await PLATFORM.putBlob(id, new Blob([Uint8Array.from(atob(x.data), (ch) => ch.charCodeAt(0))], { type: x.type || 'image/webp' }));
+  }
   for (const e of edits) {
     if ('set' in e) { setPath(s, e.path, clone(e.set)); continue; }
     const cur = String(getPath(s, e.path) ?? '');
