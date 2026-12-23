@@ -152,32 +152,119 @@ const PLATFORM = (() => {
   const noMinimal = new Set();
   get('kv', 'noMinimal').then((v) => (v || []).forEach((m) => noMinimal.add(m))).catch(() => {});
   function rememberNoMinimal(m) { if (noMinimal.has(m)) return; noMinimal.add(m); put('kv', 'noMinimal', [...noMinimal]).catch(() => {}); }
+  /* ---------- the relay (Google Cloud Run, see relay/) ----------
+     Requests go through it when it is set up: it finishes the reply even if the phone leaves,
+     and the app picks the answer up again by job id. If it can't be reached, the phone calls Gemini itself. */
+  let relayDown = 0;
+  const relaySet = () => !!(cfg.relay && cfg.relay.url && cfg.relay.token);
+  const relayOn = () => relaySet() && !cfg.relayOff && Date.now() > relayDown;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const aborted = () => Object.assign(new Error('Stopped'), { name: 'AbortError' });
+  const onScreen = () => (document.visibilityState !== 'hidden' ? Promise.resolve() : new Promise((r) => { const f = () => { if (document.visibilityState !== 'hidden') { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); }));
+  /* iOS freezes connections while the app is away and may never report them dead: reconnect on return */
+  const live = new Set(); let hidAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hidAt = Date.now(); return; }
+    if (hidAt && Date.now() - hidAt > 1500) for (const k of live) k(); hidAt = 0;
+  });
+  async function direct(path, payload, signal) {
+    const r = await fetch(API.replace(/\/v1beta$/, '') + path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key }, body: payload });
+    let rd = null;
+    return { ok: r.ok, status: r.status, statusText: r.statusText, relay: false, json: () => r.json(), read: async () => { rd = rd || r.body.getReader(); const { value, done } = await rd.read(); return done ? null : value; } };
+  }
+  /* path like /v1beta/models/x:generateContent. opts: signal, resume (job id to pick up), onJob(id) */
+  async function gem(path, payload, opts = {}) {
+    const signal = opts.signal;
+    if (!opts.resume && !relayOn()) return direct(path, payload, signal);
+    const id = opts.resume || 'j' + newId(), url = cfg.relay.url + '/job/' + id, head = { 'x-relay-token': cfg.relay.token };
+    let got = 0, sent = !!opts.resume, fails = 0, ctl = null, kicked = false, rd = null, cur = null;
+    const kick = () => { kicked = true; ctl && ctl.abort(); };
+    const stop = () => { ctl && ctl.abort(); fetch(url, { method: 'DELETE', headers: head, keepalive: true }).catch(() => {}); };
+    const end = () => { live.delete(kick); signal && signal.removeEventListener('abort', stop); };
+    const lost = () => { end(); return err('job_lost', 'The relay no longer has this reply.'); };
+    if (signal) { if (signal.aborted) throw aborted(); signal.addEventListener('abort', stop); }
+    live.add(kick);
+    if (!opts.resume && opts.onJob) opts.onJob(id);
+    async function connect() {
+      for (;;) {
+        if (signal && signal.aborted) { end(); throw aborted(); }
+        await onScreen();
+        ctl = new AbortController(); kicked = false;
+        try {
+          let r;
+          if (sent) {
+            r = await fetch(url + '?from=' + got, { headers: head, signal: ctl.signal, cache: 'no-store' });
+            if (!r.headers.get('x-relay-job') && r.status === 404) { if (got || opts.resume) throw lost(); sent = false; continue; }
+          } else {
+            sent = true;
+            r = await fetch(url, { method: 'POST', signal: ctl.signal, headers: { ...head, 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key, 'x-relay-path': path }, body: payload });
+          }
+          if (!r.headers.get('x-relay-job')) {   // the relay itself refused: nothing was sent to Gemini
+            if (opts.resume || got) { if (r.status === 401) throw lost(); throw new Error('relay ' + r.status); }
+            end(); relayDown = Date.now() + 300000; if (opts.onJob) opts.onJob(''); return null;
+          }
+          return r;
+        } catch (e) {
+          if (e && e.code === 'job_lost') throw e;
+          if (signal && signal.aborted) { end(); throw aborted(); }
+          if (kicked) { await nap(250); continue; }
+          if (++fails > 4) {
+            if (got || opts.resume) { end(); throw err('offline', 'Could not reach the relay.'); }
+            end(); relayDown = Date.now() + 300000; if (opts.onJob) opts.onJob(''); return null;
+          }
+          await nap([400, 1200, 2500, 4000][fails - 1]);
+        }
+      }
+    }
+    cur = await connect();
+    if (!cur) return direct(path, payload, signal);
+    const read = async () => {
+      for (;;) {
+        try {
+          rd = rd || cur.body.getReader();
+          const { value, done } = await rd.read();
+          if (done) { end(); return null; }
+          got += value.length; fails = 0; return value;
+        } catch (e) {
+          if (signal && signal.aborted) { end(); throw aborted(); }
+          rd = null; if (!kicked && ++fails > 4) { end(); throw err('offline', 'Could not reach the relay.'); }
+          cur = await connect();
+        }
+      }
+    };
+    return { ok: cur.ok, status: cur.status, statusText: cur.statusText, relay: true, read,
+      json: async () => { const dec = new TextDecoder(); let t = '', b; while ((b = await read())) t += dec.decode(b, { stream: true }); return JSON.parse(t + dec.decode()); } };
+  }
+  async function relayTest() {
+    if (!relaySet()) return { ok: false, why: 'not set up' };
+    const t = Date.now();
+    try { const r = await fetch(cfg.relay.url + '/check', { headers: { 'x-relay-token': cfg.relay.token }, cache: 'no-store' }); if (r.ok) { relayDown = 0; return { ok: true, ms: Date.now() - t }; } return { ok: false, why: 'error ' + r.status }; }
+    catch (_) { return { ok: false, why: 'could not be reached' }; }
+  }
   async function sample(input, opts = {}) {
     if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     const model = pickModel(opts);
     let r;
     try {
-      r = await fetch(`${API}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-        method: 'POST', signal: opts.signal,
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify(body(input, { ...opts, _model: model }, false))
-      });
+      r = await gem(`/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, opts.resume ? '' : JSON.stringify(body(input, { ...opts, _model: model }, false)), opts);
     } catch (e) {
+      if (e && e.code) throw e;
       if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped', { text: '' });
       throw err('offline', 'Could not reach Gemini. Check your connection.');
     }
     if (!r.ok) {
       const e = await httpError(r);
+      if (opts.resume) throw e;
       if (!opts.thinkFallback && /thinking/i.test(e.message || '')) { rememberNoMinimal(model); return sample(input, { ...opts, thinkFallback: true }); }
       if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample(input, { ...opts, noThinking: true });
       throw e;
     }
-    const reader = r.body.getReader(), dec = new TextDecoder();
+    const dec = new TextDecoder();
     let buf = '', text = '', reason = '', feedback = null, usage = null;
     try {
       for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
+        const value = await r.read();
+        if (!value) break;
         buf += dec.decode(value, { stream: true });
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
@@ -198,6 +285,7 @@ const PLATFORM = (() => {
       throw err('upstream_error', "The narrator's connection dropped.", { text });
     }
     finish(reason, feedback, text);
+    if (r.relay && text && !reason) throw err('upstream_error', "The narrator's connection dropped.", { text });
     if (!text.trim()) throw err('empty_completion', 'Gemini returned nothing.');
     lastUsage = { model, usage, at: Date.now(), usd: track(model, usage) };
     return { text, truncated: reason === 'MAX_TOKENS', stop_reason: reason, model, usage };
@@ -217,12 +305,8 @@ const PLATFORM = (() => {
     const model = pickModel(opts);
     let r;
     try {
-      r = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST', signal: opts.signal,
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify(body(input, { ...opts, _model: model }, true))
-      });
-    } catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
+      r = await gem(`/v1beta/models/${encodeURIComponent(model)}:generateContent`, JSON.stringify(body(input, { ...opts, _model: model }, true)), { signal: opts.signal });
+    } catch (e) { if (e && e.code && e.name !== 'AbortError') throw e; if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
     if (!r.ok) {
       const e = await httpError(r);
       if (!opts.thinkFallback && /thinking/i.test(e.message || '')) { rememberNoMinimal(model); return sample.json(input, { ...opts, thinkFallback: true }); }
@@ -323,7 +407,7 @@ const PLATFORM = (() => {
   window.claude = { use: async (name) => { await ready; return services[name] || null; } };
 
   return {
-    ready, blobUrl, putBlob, cfg: () => cfg, modelFor: (m) => pickModel({ model: m }), saveCfg, listModels, exportAll, importAll, usage, persist,
+    ready, blobUrl, putBlob, cfg: () => cfg, modelFor: (m) => pickModel({ model: m }), saveCfg, relayTest, relaySet, listModels, exportAll, importAll, usage, persist,
     docsAll: async () => (await exportAllDocs()), blobIds: () => keys('blobs'), blobGet: (id) => get('blobs', id), blobB64: async (id) => { const bl = await get('blobs', id); return bl ? { type: bl.type, data: await b64(bl) } : null; },
     lastUsage: () => lastUsage, costOf, bgUsd: () => bgUsd, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
   };

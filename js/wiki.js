@@ -126,6 +126,7 @@ function enqueue(job, p, args = {}) {
   if (!jobOn(p, job)) return;
   if (Bg.q.some((x) => x.job === job && x.p.id === p.id)) return;
   Bg.q.push({ job, p, args });
+  p.bgq = [...(p.bgq || []).filter((x) => x.job !== job), { job, args }];   // kept with the playthrough, so closing the app doesn't lose it
   pump();
 }
 async function pump() {
@@ -144,6 +145,7 @@ async function pump() {
       Diag.error('job.' + job, e);
       if (st.fails >= 3 || e?.code === 'rate_limited') { pOf(p).settings.jobsOff[job] = true; st.autoPaused = true; toast(`${JOBS[job].label} paused after repeated errors. Turn it back on in Playthrough settings.`, 6000); }
     }
+    { const q = pOf(p); q.bgq = (q.bgq || []).filter((x) => x.job !== job || Bg.q.some((y) => y.job === job && y.p.id === p.id)); }
     try { await putPlay(pOf(p)); } catch (e) { Diag.error('job.save', e); }
   }
   Bg.running = false; Bg.now = ''; paintBg();
@@ -321,6 +323,7 @@ async function afterReplyJobs(prevDate) {
     }
   }
   if (jobOn(p, 'recall')) enqueue('recall', p);
+  putPlay(p).catch(() => {});
 }
 
 /* ---------- Wiki panel ---------- */

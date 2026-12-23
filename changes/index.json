@@ -70,5 +70,12 @@
    "kind": "queue",
    "bytes": 76522
   }
- ]
+ ],
+ "relay": {
+  "id": "9b28909e9d504a96",
+  "file": "9b28909e9d504a96.bin",
+  "title": "Relay",
+  "kind": "relay",
+  "bytes": 196
+ }
 }
