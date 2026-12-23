@@ -25,14 +25,6 @@ const Bundles = (() => {
       return Array.isArray(j.bundles) ? j.bundles : [];
     } catch (_) { return []; }
   }
-  /* the relay's address and access token arrive locked, like everything else from Claude */
-  async function relay() {
-    const pass = PLATFORM.cfg().passphrase; if (!pass) return;
-    const r = await fetch('changes/index.json?t=' + Date.now(), { cache: 'no-store' }).catch(() => null); if (!r || !r.ok) return;
-    const x = (await r.json()).relay; if (!x || (PLATFORM.cfg().relay || {}).id === x.id) return;
-    const o = await unlock(await download(x, () => {}), pass);
-    if (o && o.url && o.token) { await PLATFORM.saveCfg({ relay: { id: x.id, url: o.url, token: o.token } }); toast('Relay connected: replies now finish even if you leave the app.', 6000); if (typeof Cloud !== 'undefined') Cloud.soon(); }
-  }
   async function pending() { const done = await applied(); return (await list()).filter((b) => b && b.id && !done.includes(b.id)); }
 
   async function keyFor(pass, salt) {
@@ -90,5 +82,5 @@ const Bundles = (() => {
     toast(lines.join(' · ').slice(0, 300), 7000);
     return { count: todo.length, lines };
   }
-  return { list, pending, run, relay, applied, unlock };
+  return { list, pending, run, applied, unlock };
 })();

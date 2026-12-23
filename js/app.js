@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.56';
+const APP_VERSION = '1.10.57';
 const view = () => $('#view');
 let route = 'library';
 
@@ -264,18 +264,12 @@ function claudeCard() {
     <label class="field"><span>Passphrase</span><input id="cpPass" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved' : 'Type the passphrase from Claude'}"></label>
     <div class="keyrow"><button class="btn primary" id="cpSave">${ICON.key} ${has ? 'Replace' : 'Save'}</button><button class="btn ghost" id="cpCheck">${ICON.pulse} Check now</button></div>
     <div id="cpOut" class="faint" style="margin:10px 2px 0;font-size:14px">Checking…</div>
-    <label class="check" style="display:flex;gap:10px;align-items:center;margin:16px 2px 0"><input type="checkbox" style="width:22px;height:22px;flex:none;margin:0" id="rlOn" ${PLATFORM.cfg().relayOff ? '' : 'checked'}><span class="grow">Use the relay</span></label>
-    <div id="rlOut" class="faint" style="margin:6px 2px 0;font-size:14px"></div>
   </div>`;
 }
 async function bindClaude() {
   const out = $('#cpOut');
   const show = async () => { const [all, done] = await Promise.all([Bundles.list(), Bundles.applied()]); const wait = all.filter((b) => !done.includes(b.id)); out.textContent = all.length ? `${done.filter((id) => all.some((b) => b.id === id)).length} added · ${wait.length} waiting${wait.length ? ': ' + wait.map((b) => b.title || b.id).join(', ') : ''}` : 'Nothing from Claude yet.'; };
-  $('#cpSave').onclick = async () => { const v = $('#cpPass').value.trim(); if (!v) return toast('Type the passphrase first.'); await PLATFORM.saveCfg({ passphrase: v }); $('#cpPass').value = ''; await Bundles.relay().catch((e) => Diag.error('relay', e)); await Bundles.run(); renderSettings(); };
-  const rl = $('#rlOut'), rs = $('#rlOn');
-  const rtest = async () => { if (!PLATFORM.relaySet()) { rl.textContent = PLATFORM.cfg().passphrase ? 'Not connected yet.' : 'Needs the passphrase above.'; return; } if (PLATFORM.cfg().relayOff) { rl.textContent = 'Off. Replies come straight from Gemini and stop if you leave.'; return; } rl.textContent = 'Checking…'; const t = await PLATFORM.relayTest(); rl.textContent = t.ok ? 'Connected. Replies finish even if you leave the app.' : `The relay ${t.why}. Replies come straight from Gemini for now.`; };
-  rs.onchange = async () => { await PLATFORM.saveCfg({ relayOff: !rs.checked }); rtest(); };
-  rtest();
+  $('#cpSave').onclick = async () => { const v = $('#cpPass').value.trim(); if (!v) return toast('Type the passphrase first.'); await PLATFORM.saveCfg({ passphrase: v }); $('#cpPass').value = ''; await Bundles.run(); renderSettings(); };
   $('#cpCheck').onclick = async () => { await Bundles.run(); renderSettings(); };
   show();
 }
@@ -821,7 +815,6 @@ async function boot() {
   Diag.finish(ok);
   if (ok) setTimeout(() => Cloud.checkNewer().catch((e) => Diag.error('cloud check', e)), 1200);
   if (ok) setTimeout(() => Update.check().catch(() => {}), 4000);
-  if (ok) Bundles.relay().catch((e) => Diag.error('relay', e));
   if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → From Claude.`, 7000); }).catch((e) => Diag.error('bundles', e));
 }
 boot();

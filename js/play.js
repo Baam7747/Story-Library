@@ -152,7 +152,6 @@ async function openPlayInner(id) {
   Object.assign(P, { p, story, msgs: blocks.flat(), base: first * BLOCK, shown: SHOW_STEP, busy: false, ctl: null, cmap: castMap(story), usage: null });
   P.recallPick = {};
   route = 'play'; setNav('continue'); render();
-  pickUp().catch((e) => Diag.error('pickup', e));
   try { const { spot } = splitCast(''); Promise.all(spot.map((c) => bankOf(p, c.id))).catch(() => null); } catch (_) {}
   ensureIndex(p).catch((e) => Diag.error('index.backfill', e));
 }
@@ -549,7 +548,6 @@ async function sendTurn(text) {
   text = String(text || '').trim();
   if (!text) return;
   const pm = newMsg('player', text);
-  const cut = P.msgs[P.msgs.length - 1]; if (cut && cut.role === 'narrator' && cut.partial && !cut.text.trim()) P.msgs.pop();
   P.msgs.push(pm);
   P.p.choices = [];
   P.busy = true; P.t0 = Date.now();
@@ -576,27 +574,6 @@ async function narrate(cont = false, extra = '') {
   P.bgFor = nm; P.bgFrom = PLATFORM.bgUsd();
   P.busy = true; P.t0 = Date.now(); P.ctl = new AbortController();
   renderFeed(true);
-  P.p.msgCount = P.base + P.msgs.length; putPlay(P.p).catch(() => {});   // so reopening mid-reply finds the newest messages
-  await receive(nm, idx, prevDate, usedGuidance, (onText, onJob) => sample(pr.turns, { ...modelOpts(model), system: pr.system, cache: false, signal: P.ctl.signal, onText, onJob }));
-}
-/* opening a playthrough whose last reply was still being written when the app went away */
-async function pickUp() {
-  const l = P.msgs[P.msgs.length - 1], p = P.p; if (!l || l.role !== 'narrator' || P.busy) return;
-  if (l.partial && l.job) await resumeReply(l);
-  else if (!l.partial && l.noStatus && !l._stTried) { l._stTried = true; fillStatus(l).catch((e) => Diag.error('status', e)); }
-  if (P.p === p) for (const x of (p.bgq || []).slice()) enqueue(x.job, p, x.args);   // background work cut off by closing the app
-}
-/* fetches a reply the relay finished (or is still writing); false when it can't be picked up */
-async function resumeReply(nm) {
-  const sample = await getSample(); if (!sample || !PLATFORM.relaySet() || P.busy) return false;
-  const idx = P.base + P.msgs.length - 1, j = nm.job;
-  P.busy = true; P.t0 = Date.now(); P.ctl = new AbortController(); delete nm.err;
-  renderFeed(true);
-  return receive(nm, idx, j.prev || '', j.g || '', (onText) => sample([], { ...modelOpts(nm.model), signal: P.ctl.signal, resume: j.id, onText }));
-}
-/* streams one narrator reply into nm and finishes the turn */
-async function receive(nm, idx, prevDate, usedGuidance, run) {
-  const model = nm.model; let lost = false;
   let lastSave = 0;
   const persistPartial = () => {
     if (P.saving) return;
@@ -604,15 +581,18 @@ async function receive(nm, idx, prevDate, usedGuidance, run) {
     P.saving = PlayStore.saveBlockOf(idx).catch((e) => Diag.error('partial.save', e)).finally(() => { P.saving = null; });
   };
   try {
-    const res = await run(({ text }) => {
-      nm.text = narrProse(text, true); nm.raw = text;
-      paintStream(nm.text);
-      if (Date.now() - lastSave > 2500) persistPartial();
-    }, (id) => { if (id) nm.job = { id, prev: prevDate, ...(usedGuidance ? { g: usedGuidance } : {}) }; else delete nm.job; persistPartial(); });
+    const res = await sample(pr.turns, {
+      ...modelOpts(model), system: pr.system, cache: false, signal: P.ctl.signal,
+      onText: ({ text }) => {
+        nm.text = narrProse(text, true); nm.raw = text;
+        paintStream(nm.text);
+        if (Date.now() - lastSave > 2500) persistPartial();
+      }
+    });
     const cost = PLATFORM.costOf(res.model || model, res.usage); if (cost) nm.cost = cost;
     const { prose, status, choices } = parseReply(res.text);
     await typerDrain();   // let the reveal finish before the final render
-    nm.text = prose; delete nm.raw; delete nm.partial; delete nm.job;
+    nm.text = prose; delete nm.raw; delete nm.partial;
     if (res.truncated) nm.partial = true;
     markSpeakers(P.p, nm.text);
     if (status && typeof status === 'object') applyStatus(nm, status, idx);
@@ -621,10 +601,7 @@ async function receive(nm, idx, prevDate, usedGuidance, run) {
     nm.choices = choices; P.p.choices = choices;
     if (usedGuidance && P.p.settings.guidance === usedGuidance) P.p.settings.guidance = '';
   } catch (e) {
-    lost = e?.code === 'job_lost';
-    if (e?.code !== 'offline') delete nm.job;   // offline: the relay may still have it, so Retry picks it up
-    if (lost) nm.text = narrProse(nm.raw || nm.text, false);
-    else if (e && e.code === 'cancelled') { nm.text = narrProse(e.text || nm.raw || nm.text, false); }
+    if (e && e.code === 'cancelled') { nm.text = narrProse(e.text || nm.raw || nm.text, false); }
     else { Diag.error('narrate', e); nm.text = narrProse(e?.text || nm.raw || nm.text, false); nm.err = sampleMsg(e); }
     delete nm.raw;
     nm.partial = true;
@@ -633,7 +610,7 @@ async function receive(nm, idx, prevDate, usedGuidance, run) {
   typerReset();
   P.busy = false; P.ctl = null; P.dir = ''; P.dirLabel = '';
   if (P.saving) await P.saving;
-  if (!nm.text.trim() && !nm.job) P.msgs.pop();                 // nothing written: drop the empty reply, keep the player's message
+  if (!nm.text.trim()) P.msgs.pop();                 // nothing written: drop the empty reply, keep the player's message
   try { await PlayStore.saveBlockOf(idx); await PlayStore.saveMeta(); }
   catch (e) { Diag.error('turn.save', e); toast('Saving failed. Your last reply may not be stored.'); }
   if (nm.err) toast(nm.err, 6000);
@@ -642,7 +619,6 @@ async function receive(nm, idx, prevDate, usedGuidance, run) {
   if (!nm.partial && nm.text) afterReplyJobs(prevDate).catch((e) => Diag.error('jobs', e));
   if (!nm.partial && nm.text && nm.noStatus) fillStatus(nm).catch((e) => Diag.error('status', e));
   if (!nm.partial && nm.text && !(nm.choices || []).length && !nm._chTried) { nm._chTried = true; fillChoices(nm).catch((e) => Diag.error('choices', e)); }
-  return !lost;
 }
 function applyStatus(nm, status, idx) {
   const keep = {}; for (const k of STATUS_KEEP) if (status[k] !== undefined) keep[k] = status[k];
@@ -702,7 +678,6 @@ async function retryReply(extra = '') {
   P.busy = true; P.t0 = Date.now();
   const last = P.msgs[P.msgs.length - 1];
   if (last && (last.role === 'ooc' || last.role === 'ooc-reply')) { P.busy = false; toast('Retry works on story replies.'); return; }
-  if (last && last.role === 'narrator' && last.partial && last.job && !extra) { P.busy = false; if (await resumeReply(last)) return; return retryReply(extra); }
   let cont = false;
   if (last && last.role === 'narrator') {
     if (P.msgs.length === 1 && P.base === 0) { P.busy = false; toast('The opening can\'t be rewritten here.'); return; }
@@ -717,7 +692,7 @@ async function retryReply(extra = '') {
 async function keepReply() {
   const last = P.msgs[P.msgs.length - 1];
   if (!last || last.role !== 'narrator') return;
-  delete last.partial; delete last.err; delete last.job;
+  delete last.partial; delete last.err;
   await PlayStore.saveBlockOf(P.base + P.msgs.length - 1);
   renderFeed(true);
 }
