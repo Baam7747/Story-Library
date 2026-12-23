@@ -14,8 +14,9 @@ gcloud storage buckets add-iam-policy-binding "gs://$B" --member="serviceAccount
 echo "== building here, under your own login (no extra permissions for Google's build robot)"
 REPO=cloud-run-source-deploy; IMG="$R-docker.pkg.dev/$P/$REPO/story-relay:latest"
 gcloud artifacts repositories describe $REPO --location=$R >/dev/null 2>&1 || gcloud artifacts repositories create $REPO --location=$R --repository-format=docker
-gcloud auth configure-docker "$R-docker.pkg.dev" -q
-docker build -q -t "$IMG" . ; docker push -q "$IMG"
+gcloud auth configure-docker "$R-docker.pkg.dev" -q >/dev/null 2>&1
+docker build -q -t "$IMG" .
+for i in 1 2 3 4 5 6 7 8 9 10; do docker push -q "$IMG" && break; echo "upload try $i dropped, retrying"; [ $i = 10 ] && exit 1; sleep 4; done
 echo "== deploying"
 gcloud run deploy story-relay --image "$IMG" --region=$R --service-account="$SA" --set-env-vars="BUCKET=$B" \
   --no-cpu-throttling --min-instances=0 --max-instances=1 --cpu=1 --memory=512Mi --concurrency=80 --timeout=900 --allow-unauthenticated --quiet
