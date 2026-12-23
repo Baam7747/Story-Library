@@ -244,6 +244,7 @@ const PLATFORM = (() => {
   let lastUsage = null;
   /* rough cost estimate, US$ per million tokens (input, output); thinking counts as output.
      Prices change: this is a guide, not a bill. */
+  const cacheRate = (model) => (/gemini-4|helium|hydrogen|neon|carbon|argon/.test(model) ? .05 : .1);   // repeated prompt parts are billed at a small share of the input price
   const PRICES = [
     [/gemini-(4-)?(hydrogen|helium)/, 1.5, 7.5], [/gemini-4-neon/, 3, 15], [/gemini-4-(carbon|argon)/, 4, 20],
     [/gemini-3\.\d+-pro|gemini-3-pro/, 2, 12], [/gemini-2\.5-pro/, 1.25, 10],
@@ -253,7 +254,8 @@ const PLATFORM = (() => {
   function priceOf(model) { const p = PRICES.find(([rx]) => rx.test(model)); return p ? { in: p[1], out: p[2] } : null; }
   function track(model, u) {
     const p = priceOf(model); if (!p || !u) return null;
-    const usd = ((u.promptTokenCount || 0) * p.in + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * p.out) / 1e6;
+    const hit = Math.min(u.cachedContentTokenCount || 0, u.promptTokenCount || 0);
+    const usd = (((u.promptTokenCount || 0) - hit + hit * cacheRate(model)) * p.in + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * p.out) / 1e6;
     const mon = new Date().toISOString().slice(0, 7);
     get('kv', 'spend').then((sp) => { sp = sp && sp.month === mon ? sp : { month: mon, usd: 0, calls: 0 }; sp.usd += usd; sp.calls++; return put('kv', 'spend', sp); }).catch(() => {});
     return usd;

@@ -19,7 +19,7 @@
 :root{
   color-scheme:dark;
   --bg:#0c0a1a; --bg2:#120f26; --card:#191533; --card2:#221d42; --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
-  --ink:#f5f1ff; --muted:#a79ec9; --faint:#6f6893;
+  --ink:#f5f1ff; --muted:#a79ec9; --faint:#8f87b6;
   --pink:#f472b6; --rose:#fb7cc8; --violet:#a855f7; --sky:#7dd3fc; --gold:#fcd34d; --bad:#fb7185; --good:#5eead4;
   --grad:linear-gradient(135deg,#f472b6 0%,#c066f5 55%,#8b5cf6 100%);
   --glow:0 0 0 1px rgba(244,114,182,.35),0 8px 30px -12px rgba(192,102,245,.55);
@@ -275,6 +275,17 @@ h4.sect{margin:16px 0 8px;font-size:13px;letter-spacing:.04em;text-transform:upp
 .rvl{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:1.4} .rvl input{margin-top:3px;flex:none;width:18px;height:18px}
 .sysnote{margin:14px 0;padding:6px 0 6px 16px;border-left:3px solid #3a3a40;color:#f2f2f4;font-family:"Noto Serif",Georgia,serif;line-height:1.6}
 
+
+.infobox .il.long{cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.contc{position:relative;display:grid;gap:6px;width:100%;min-height:190px;align-content:end;text-align:left;border:0;border-radius:24px;padding:20px 84px 20px 20px;color:#fff;cursor:pointer;font:inherit;overflow:hidden;box-shadow:var(--glow);background:linear-gradient(180deg,rgba(12,10,26,.05) 20%,rgba(12,10,26,.88)),var(--cv,linear-gradient(150deg,#3b2470,#1a1236)) center/cover}
+.contc .pill{justify-self:start;background:rgba(12,10,26,.72);color:#fff} .contc b{font-size:24px;line-height:1.2;font-weight:900} .contc .cw{font-size:14px;color:#e2daf7}
+.contc .cplay{position:absolute;right:20px;bottom:20px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(120deg,#f472b6,#8b5cf6)} .contc .cplay svg{color:#fff;fill:#fff;width:22px;height:22px}
+#menuBtn{position:relative} body[data-cloud=wait] #menuBtn::after,body[data-cloud=busy] #menuBtn::after,body[data-cloud=err] #menuBtn::after,body[data-cloud=pause] #menuBtn::after{content:"";position:absolute;right:7px;top:7px;width:9px;height:9px;border-radius:50%;background:#fbbf24;box-shadow:0 0 0 2px #1c1c1f}
+body[data-cloud=err] #menuBtn::after,body[data-cloud=pause] #menuBtn::after{background:#f87171}
+.cline{grid-column:1/-1;display:flex;align-items:center;gap:9px;font-size:14px;color:var(--muted);margin:2px 2px 0} .cline i{width:9px;height:9px;border-radius:50%;background:#34d399;flex:none} .cline.wait i,.cline.busy i{background:#fbbf24} .cline.err i,.cline.pause i{background:#f87171}
+#upd{position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 62px);z-index:40;display:flex;align-items:center;gap:10px;background:#2a2150;color:#fff;border-radius:16px;padding:10px 12px 10px 16px;font-weight:700;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.1)} #upd .link{color:#d3c9f2;min-height:44px;padding:0 8px}
+#ghCard .check input{width:auto;flex:none} #ghCard .check span{flex:1}
+.linkbtn{min-height:36px}
 </style>
 </head>
 <body>

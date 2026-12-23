@@ -447,7 +447,8 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Guideline', fmtNote(s.guideline)],
     ['Player character', me ? `${me.name}${me.desc ? '\n' + me.desc : ''}${sheetText(sheetFor('player')) ? '\n\nCHARACTER SHEET\n' + sheetText(sheetFor('player')) : ''}${statLevelPrompts(sheetFor('player')) ? '\n' + statLevelPrompts(sheetFor('player')) : ''}` : ''],
     ['Style samples (the target voice: match their energy, cadence, reactions and kind of detail; never reuse their events or lines)', s.styleSamples.filter(Boolean).map((x, i) => `--- Sample ${i + 1} ---\n${toOOC(x)}`).join('\n\n')],
-    ['Keyword Book', kw.map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
+    ['Keyword Book (always on)', kw.filter((k) => k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
+    ['Keyword Book', kw.filter((k) => !k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
     ...memorySections(p),
     ['Cast off-screen', roster.map((c) => `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}${castMet(p, c) ? (p.rels?.[c.id] ? ' · relationship ' + p.rels[c.id].value : '') : ' · not met yet'}`).join('\n')],
     ['Cast in scene or just mentioned', spot.map((c) => castBlock(c, recentText(input))).join('\n\n') || 'None.'],
@@ -468,10 +469,14 @@ function buildPrompt(history, cont, extra, ooc) {
      so Google's automatic caching can reuse that prefix turn after turn (cached tokens cost far less).
      The parts that change every turn ride along with the latest message instead. */
   const STATIC = new Set(['Basic rules', 'Output format', 'Narrator rules', 'Plot', 'Guideline', 'Direction (narrator only, never shown)', 'Standing rule from the player']);
+  /* these change only now and then (a new chapter, a new canon fact), so they sit at the end of the cached part */
+  const SLOW = ['Location pictures', 'Keyword Book (always on)', 'Locked canon', 'Story so far (oldest events)', 'Earlier arcs', 'Recent chapters'];
+  const isSlow = (h) => SLOW.some((x) => h.startsWith(x));
   const fmt = (list) => list.map(([h, t]) => `=== ${h.toUpperCase()} ===\n${t}`).join('\n\n');
   const fixedPart = sections.filter(([h]) => STATIC.has(h) || h.startsWith('Style samples'));
-  const livePart = sections.filter(([h]) => !(STATIC.has(h) || h.startsWith('Style samples')));
-  const system = `<narrator_instructions>\n${fmt(fixedPart)}\n</narrator_instructions>\n\nYou are the narrator described above. The turns that follow are the recent story: my messages are the player's actions, yours are your earlier narration. My latest message also carries <scene_context> (memory, cast, places, current state, canon and goals for this reply); use it, never quote it. Reply to my last message with the next scene, following the OUTPUT FORMAT exactly.`;
+  const slowPart = SLOW.flatMap((x) => sections.filter(([h]) => h.startsWith(x)));
+  const livePart = sections.filter(([h]) => !(STATIC.has(h) || h.startsWith('Style samples') || isSlow(h)));
+  const system = `<narrator_instructions>\n${fmt(fixedPart)}\n</narrator_instructions>\n\n${slowPart.length ? `<story_memory>\n${fmt(slowPart)}\n</story_memory>\n\n` : ''}You are the narrator described above. The turns that follow are the recent story: my messages are the player's actions, yours are your earlier narration. <story_memory> holds what happened earlier and the locked facts. My latest message also carries <scene_context> (cast, current state, who knows what and goals for this reply). Use both, never quote them. Reply to my last message with the next scene, following the OUTPUT FORMAT exactly.`;
   const live = `<scene_context>\n${fmt(livePart)}\n</scene_context>`;
   const head = system + '\n\n' + live;
   const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration as plain paragraphs and dialogue as 💬 Name | "…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. Characters speak only from what they themselves saw or were told. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
@@ -503,18 +508,6 @@ function buildPrompt(history, cont, extra, ooc) {
   if (turns[turns.length - 1].role !== 'user' || cont || turns.length === 1) turns.push({ role: 'user', content: cont ? (p.settings.continueMayAct ? '(Continue the scene. You may have my character take small, in-character actions.)' : '(Continue the scene without writing any action, dialogue, thought or decision for my character.)') : '(Continue the scene.)' });
   turns[turns.length - 1].content += '\n\n' + live + tail;
   return { turns, ...meta };
-}
-/* newest messages that fit the budget; never cuts the last player message */
-function pickHistory() {
-  const out = []; let left = HISTORY_CHARS;
-  for (let i = P.msgs.length - 1; i >= 0; i--) {
-    const m = P.msgs[i];
-    if (m.role === 'ooc' || m.role === 'ooc-reply') continue;
-    const len = String(m.text || '').length;
-    if (left - len < 0 && out.length >= 2) break;
-    out.unshift(m); left -= len;
-  }
-  return out;
 }
 async function saveContext(pr, model) {
   try {
@@ -843,7 +836,7 @@ function infoText() {
 }
 function infoHtml() {
   const t = infoText(); if (!t) return '';
-  return `<div class="infobox" data-info><div class="ih">INFO</div>${t.split('\n').map((l) => /^-{3,}\s*$/.test(l) ? '<div class="isep"></div>' : `<div class="il">${esc(l).replace(/(^|\|\s*)([^:|]{1,24}):/g, '$1<b>$2:</b>')}</div>`).join('')}</div>`;
+  return `<div class="infobox" data-info><div class="ih">INFO</div>${t.split('\n').map((l) => /^-{3,}\s*$/.test(l) ? '<div class="isep"></div>' : `<div class="il${l.length > 150 ? ' long' : ''}">${esc(l).replace(/(^|\|\s*)([^:|]{1,24}):/g, '$1<b>$2:</b>')}</div>`).join('')}</div>`;
 }
 function openScenePanel(st) {
   const present = (Array.isArray(st.present) ? st.present : []).map((x) => typeof x === 'string' ? { name: x } : x);
@@ -852,15 +845,6 @@ function openScenePanel(st) {
     <div class="kv"><dt>When</dt><dd>${esc([st.date, st.weekday, st.time].filter(Boolean).join(' · ') || '—')}</dd><dt>Where</dt><dd>${esc(st.location || '—')}</dd>${st.event ? `<dt>Event</dt><dd>${esc(st.event)}</dd>` : ''}</div>
     ${(Array.isArray(st.schedule) && st.schedule.length) || (typeof st.schedule === 'string' && st.schedule) ? `<div class="sh">Schedule</div><div class="sched">${(Array.isArray(st.schedule) ? st.schedule : [st.schedule]).map((x) => `<span class="pill s">${esc(typeof x === 'string' ? x : `${x.time || ''} ${x.text || ''}`)}</span>`).join(' ')}</div>` : ''}
     ${present.length ? `<div class="sh">Here</div><div class="here">${present.map((x) => { const c = findChar(x.name); return `<div class="hc">${avatar(c ? portraitOf(c, 'neutral') : '', x.name, 40)}<div><b>${esc(x.name || '')} ${esc(x.emoji || '')}</b><div class="faint small">${esc(x.state || '')}</div></div></div>`; }).join('')}</div>` : ''}`, null);
-}
-function statusHtml(st) {
-  const present = (Array.isArray(st.present) ? st.present : []).map((x) => typeof x === 'string' ? { name: x } : x);
-  const pl = placeForLocation(st.location);
-  return `<details class="pstat${pl ? ' hasbg' : ''}"${pl ? ` style="--pbg:url('${esc(imgUrl(pl.image))}')"` : ''}><summary><span class="when">${esc([st.date, st.weekday, st.time].filter(Boolean).join(' · '))}</span><span class="where grow">${esc(st.location || '')}</span>${P.p && hasMoney() ? `<span class="purse">● ${esc(fmtMoney(sheetFor('player').money))}</span>` : ''}</summary>
-    ${st.event ? `<div class="ev">${esc(st.event)}</div>` : ''}
-    ${(Array.isArray(st.schedule) && st.schedule.length) ? `<div class="sched">${st.schedule.map((x) => `<span class="pill s">${esc(typeof x === 'string' ? x : `${x.time || ''} ${x.text || ''}`)}</span>`).join('')}</div>` : ''}
-    ${present.length ? `<div class="here">${present.map((x) => { const c = findChar(x.name); return `<div class="hc">${avatar(c ? portraitOf(c, 'neutral') : '', x.name, 40)}<div><b>${esc(x.name || '')} ${esc(x.emoji || '')}</b><div class="faint">${esc(x.state || '')}</div></div></div>`; }).join('')}</div>` : ''}
-  </details>`;
 }
 function msgHtml(m, i, isLast) {
   const abs = P.base + i;
@@ -978,18 +962,9 @@ function onFeedClick(e) {
   }
   if (P.busy || e.target.closest('button,a,summary,.chg')) return;
   if (window.getSelection && String(window.getSelection()).length) return;
+  const il = e.target.closest('.infobox .il'); if (il && (il.classList.contains('long') || il.dataset.open)) { il.classList.toggle('long'); il.dataset.open = '1'; return; }
   const mel = e.target.closest('.msg[data-i]');
   if (mel) toggleTools(mel);
-}
-/* iOS: keep the composer sitting on top of the keyboard, like OOC's, instead of scrolling away with the page */
-function keepComposerAboveKeyboard() {
-  const vv = window.visualViewport; if (!vv || keepComposerAboveKeyboard.on) return; keepComposerAboveKeyboard.on = true;
-  const place = () => {
-    const c = document.getElementById('composer'); if (!c) return;
-    const off = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-    c.style.transform = off > 0 ? `translateY(${-off}px)` : '';
-  };
-  vv.addEventListener('resize', place); vv.addEventListener('scroll', place); window.addEventListener('scroll', place, { passive: true });
 }
 /* the model pill in the top bar, like OOC's "Basic ⌄" */
 function modelShort() {
@@ -997,9 +972,17 @@ function modelShort() {
   const m = ((typeof PLATFORM !== 'undefined' && PLATFORM.cfg().models) || []).find((x) => x.id === id);
   return String(m?.label || id || 'Narrator').replace(/^Gemini\s+(\d+(\.\d+)?\s+)?/i, '') || 'Narrator';
 }
+/* one line in the menu: is the latest turn in the cloud yet? */
+function cloudLine() {
+  const st = Cloud.state(); if (!st.on) return '';
+  const t = st.at ? new Date(st.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const txt = { wait: 'Saving to the cloud…', busy: 'Saving to the cloud…', err: 'Last cloud save failed', pause: 'Autosave is paused: another device saved newer progress' }[st.s] || (t ? `Saved to the cloud at ${t}` : 'Cloud save is on');
+  return `<div class="cline ${st.s || 'ok'}"><i></i><span class="grow">${txt}</span>${st.s === 'err' ? '<button class="link" data-m="cloud">Try again</button>' : ''}</div>`;
+}
 async function playMenu() {
   const w = document.createElement('div'); w.className = 'modal';
   w.innerHTML = `<div class="modal-card pmenu"><h3>${esc(P.p.name)}</h3>
+    ${cloudLine()}
     <h4>Story</h4>
     <button class="btn block" data-m="wiki">${ICON.book} Wiki</button>
     <button class="btn block" data-m="rel">${ICON.heart} Relationships</button>
@@ -1020,6 +1003,7 @@ async function playMenu() {
   w.onclick = async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== w) return;
     w.remove(); const m = b?.dataset.m;
+    if (m === 'cloud') Cloud.soon(0);
     if (m === 'ctx') openContextViewer();
     if (m === 'set') openPlaySettings();
     if (m === 'undo') undoLast();

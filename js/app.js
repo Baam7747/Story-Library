@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.51';
+const APP_VERSION = '1.10.52';
 const view = () => $('#view');
 let route = 'library';
 
@@ -28,6 +28,13 @@ function storageBanner() {
 }
 
 /* ---------- library ---------- */
+/* the newest playthrough, one tap away */
+function continueCard(plays, stories) {
+  const p = [...plays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0]; if (!p) return '';
+  const s = stories.find((x) => x.id === p.storyId); if (!s) return '';
+  return `<button class="contc" id="contBtn" ${s.cover ? `style="--cv:url('${esc(imgUrl(s.cover))}')"` : ''}>
+    <span class="pill">Continue</span><b>${esc(s.title)}</b><span class="cw">${esc([p.where, fmtDate(p.updatedAt)].filter(Boolean).join(' · '))}</span><span class="cplay" aria-hidden="true">${ICON.play}</span></button>`;
+}
 function renderLibrary() {
   const { stories, plays } = Lib.index;
   const cards = stories.map((s) => `
@@ -50,7 +57,7 @@ function renderLibrary() {
     .empty{margin-top:14px;text-align:center;padding:30px 18px}
   </style>
   ${storageBanner()}
-  <section class="hero">
+  ${continueCard(plays, stories) || `<section class="hero">
     <svg class="sky" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <circle cx="318" cy="70" r="34" fill="#ffe6f6" opacity=".92"/><circle cx="334" cy="60" r="32" fill="#2a1d55"/>
       ${Array.from({ length: 26 }, (_, i) => `<circle cx="${(i * 97) % 400}" cy="${(i * 53) % 190}" r="${(i % 3) * .6 + .6}" fill="#fff" opacity="${.35 + (i % 4) * .15}"/>`).join('')}
@@ -59,7 +66,7 @@ function renderLibrary() {
     <span class="pill">Your library</span>
     <h1>Step into your stories</h1>
     <p>Every world you play lives here, with its cast, memories and runs, and loads only when you open it.</p>
-  </section>
+  </section>`}
   <div class="row" style="margin-top:22px"><div class="sec-h grow" style="margin:0">${ICON.book} Your stories</div><button class="btn primary" id="newStory">${ICON.plus} New story</button></div>
   <div id="inbox"></div><div id="qLib"></div>
   ${stories.length ? `<div class="grid">${cards}</div>` : `
@@ -69,6 +76,7 @@ function renderLibrary() {
   </div>`}`;
   renderInbox();
   paintQueue(); $('#qLib').onclick = onQueueClick;
+  $('#contBtn')?.addEventListener('click', () => openPlay([...Lib.index.plays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].id));
   $('#newStory').onclick = async () => { const s = await Lib.createStory(); Ed.story = s; Ed.tab = 'profile'; goTo('edit'); };
   $$('[data-open]').forEach((el) => { const open = () => openStory(el.dataset.open); el.onclick = open; el.onkeydown = (e) => { if (e.key === 'Enter') open(); }; });
 }
@@ -157,14 +165,14 @@ async function renderSettings() {
   const st = await Store.get('selftest').catch(() => null);
   view().innerHTML = `${storageBanner()}
   ${geminiCard()}
-  ${claudeCard()}
   ${backupCard()}
+  ${claudeCard()}
   <div class="sec-h" style="margin-top:26px">${ICON.db} Storage</div>
   <div class="card glow">
     <div class="stat-trio">
       <div><b>${Lib.index.stories.length}</b><span>Stories</span></div>
       <div><b>${Lib.index.plays.length}</b><span>Runs</span></div>
-      <div><b>${st?.runs || 0}</b><span>Test reloads</span></div>
+      <div><b>${Lib.index.plays.reduce((a, p) => a + (p.msgCount || 0), 0).toLocaleString()}</b><span>Messages</span></div>
     </div>
     <dl class="kv" style="margin:16px 4px 0">
       <dt>Saving</dt><dd>${Store.mode === 'cloud' ? '<span class="pill g">On · saved on this device</span>' : '<span class="pill b">Off in this view</span>'}</dd>
@@ -179,7 +187,7 @@ async function renderSettings() {
     <p class="muted" style="margin-top:0">Writes a large test record, makes a restore point, saves a newer copy, then cuts a save off halfway on purpose. It passes if the app still loads the last good copy and the restore point.</p>
     <button class="btn primary block" id="runTest" ${Store.mode === 'cloud' ? '' : 'disabled'}>${ICON.spark} Run save test</button>
     <div id="testOut" class="list" style="margin-top:14px"></div>
-    <p class="faint" style="font-size:14px;margin-bottom:0">Reload the app afterwards: "Test reloads" should go up by one each time, which shows the test record survived.</p>
+    <p class="faint" style="font-size:14px;margin-bottom:0">Reload the app afterwards: the reload count (now ${st?.runs || 0}) should go up by one each time, which shows the test record survived.</p>
   </div>
 
   <div class="sec-h" style="margin-top:26px">${ICON.pulse} Screen</div>
@@ -204,7 +212,7 @@ function geminiCard() {
   const c = PLATFORM.cfg(), has = !!c.key, u = PLATFORM.lastUsage();
   return `<div class="sec-h">${ICON.spark} Gemini</div>
   <div class="card glow">
-    <p class="muted" style="margin-top:0">The narrator runs on Google Gemini with your own API key. Get one free at aistudio.google.com → Get API key. The key is kept only on this device.</p>
+    <p class="muted" style="margin-top:0">The narrator runs on Google Gemini with your own API key. Get one at aistudio.google.com → Get API key. It stays on this device and, if you use cloud save, in your private save.</p>
     <label class="field"><span>API key</span><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved · ' + esc('••••' + c.key.slice(-4)) : 'Paste your key'}"></label>
     <div class="keyrow"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test</button></div>
     <div class="keymeta"><span id="gOut" class="faint">${has ? (c.models.length ? c.models.length + ' models available' : 'Tap Test to load your models') : 'No key yet'}</span>${has ? '<button class="link" id="gForget">Remove key</button>' : ''}</div>
@@ -268,14 +276,15 @@ async function bindClaude() {
 
 /* ---------- Settings → Backup ---------- */
 function backupCard() {
-  return `<div class="sec-h" style="margin-top:26px">${ICON.shield} Backup</div>
+  return `<div class="sec-h" style="margin-top:26px">${ICON.shield} Cloud save</div>
+  <div class="card" id="ghCard"></div>
+  <div class="sec-h" style="margin-top:26px">${ICON.db} Backup file</div>
   <div class="card">
-    <p class="muted" style="margin-top:0">Everything lives on this device. Save a backup now and then (stories, playthroughs, memory, wiki and pictures in one file) and keep it in iCloud Drive or Files. Restoring adds the backup's contents to this device.</p>
+    <p class="muted" style="margin-top:0">One file with every story, playthrough, memory, wiki and picture, to keep in iCloud Drive or Files. With cloud save on this is only an extra copy. Restoring adds the file's contents to this device.</p>
     <div class="keyrow"><button class="btn primary" id="bkSave">${ICON.doc} Save backup</button><button class="btn ghost" id="bkLoad">${ICON.plus} Restore</button></div>
     <div id="bkOut" class="faint" style="margin:10px 2px 0;font-size:14px"></div>
   </div>
-  <div class="sec-h" style="margin-top:26px">${ICON.shield} Cloud save</div>
-  <div class="card" id="ghCard"></div>`;
+`;
 }
 
 /* ---------- Cloud save: one commit per save. save/library.json.gz holds every record; pictures are save/pictures/<id>, uploaded once ---------- */
@@ -350,7 +359,7 @@ const Cloud = (() => {
     return { at: lib.at, ids: lib.pictures || [], pics: {}, types: lib.types || {}, lib };
   }
   const DOCP = 'save/docs/';
-  const SKIP = (k) => /\/o-cx-/.test(k) || /diag-err$/.test(k);   // last prompts and the error log belong to this device
+  const SKIP = (k) => /\/o-cx-/.test(k) || /(diag-err|diag-boot|selftest)$/.test(k);   // last prompts and the error log belong to this device
   // one flat file per record: a record can be both 'x' and the folder of its parts 'x/c/…', which git can't store as paths
   const pathOf = (k) => DOCP + encodeURIComponent(k);
   const keyOf = (p) => decodeURIComponent(p.slice(DOCP.length));
@@ -365,7 +374,8 @@ const Cloud = (() => {
   let running = null;
   function save(say, opts = {}) {
     if (running) return running.then(() => save(say, opts));   // one save at a time
-    running = doSave(say, opts).finally(() => { running = null; });
+    mark('busy');
+    running = doSave(say, opts).then((r) => { mark('ok', Date.now()); fails = 0; return r; }, (e) => { mark(e.newer ? 'pause' : 'err'); throw e; }).finally(() => { running = null; });
     return running;
   }
   async function doSave(say, opts) {
@@ -491,19 +501,25 @@ const Cloud = (() => {
     } finally { quiet = false; }
   }
   /* autosave: a few seconds after anything in a playthrough changes; flushed right away when the app is hidden */
-  let quiet = false, timer = null, paused = false;
+  let quiet = false, timer = null, paused = false, fails = 0;
+  const cur = { on: false, s: '', at: 0 };
+  /* wait | busy | ok | err | pause: shown as a dot on the play screen's menu button */
+  function mark(s, at) { cur.s = s; if (at) cur.at = at; document.body.dataset.cloud = cur.on ? s : ''; }
   async function autoOn() { const c = await conf(); return !!(c.token && c.repo && c.auto !== false); }
   function soon(ms = 4000) {
     if (quiet || paused) return;
     clearTimeout(timer); timer = setTimeout(runAuto, ms);
+    autoOn().then((on) => { cur.on = on; if (on && !running && timer) mark('wait'); });
   }
   async function runAuto() {
     timer = null;
-    if (quiet || paused || !(await autoOn())) return;
+    cur.on = await autoOn();
+    if (quiet || paused || !cur.on) return;
     try { await save(() => {}, { auto: true }); }
     catch (e) {
       if (e.newer) { paused = true; toast('Another device saved newer progress. Autosave is paused: open Settings → Cloud save and tap Load.'); return; }
       Diag.error('autosave', e);
+      if (++fails <= 3) { clearTimeout(timer); timer = setTimeout(runAuto, 20000 * fails); }   // a dropped connection: try again by itself
     }
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer) { clearTimeout(timer); runAuto(); } });
@@ -544,7 +560,9 @@ const Cloud = (() => {
     return out.repo;
   }
   async function signOut() { const c = await conf(); await PLATFORM.kvPut('cloud', { last: c.last, sync: c.sync }); }
-  return { conf, save, peek, load, saves, soon, checkNewer, makeLogin, signIn, signOut, unpause: () => { paused = false; } };
+  autoOn().then((on) => { cur.on = on; }).catch(() => {});
+  conf().then((c) => { cur.at = c.last || 0; }).catch(() => {});
+  return { state: () => cur, conf, save, peek, load, saves, soon, checkNewer, makeLogin, signIn, signOut, unpause: () => { paused = false; } };
 })();
 function bindCloud() {
   const card = $('#ghCard'); if (!card) return;
@@ -751,6 +769,27 @@ async function runSelfTest() {
 }
 
 /* ---------- boot ---------- */
+/* a newer version of the app on the site: offer it here instead of making the player close and reopen */
+const Update = (() => {
+  let last = 0;
+  async function check() {
+    if (Date.now() - last < 60000 || !navigator.onLine) return; last = Date.now();
+    const r = await fetch('sw.js?t=' + last, { cache: 'no-store' }).catch(() => null); if (!r || !r.ok) return;
+    const v = ((await r.text()).match(/story-library-v([\d.]+)/) || [])[1]; if (!v || v === APP_VERSION) return;
+    const n = (x) => x.split('.').reduce((a, y) => a * 1000 + +y, 0); if (n(v) <= n(APP_VERSION)) return;
+    if ($('#upd')) return;
+    const d = document.createElement('div'); d.id = 'upd'; d.setAttribute('role', 'status');
+    d.innerHTML = `<span class="grow">Version ${esc(v)} is ready</span><button class="link" data-l>Later</button><button class="btn sm primary" data-u>Update</button>`;
+    d.onclick = (e) => {
+      if (e.target.closest('[data-l]')) { d.remove(); last = Date.now() + 1800000; }
+      if (e.target.closest('[data-u]')) { if (P.busy) return toast('Wait for the reply to finish.'); location.reload(); }
+    };
+    document.body.appendChild(d);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check().catch(() => {}); });
+  setInterval(() => { if (document.visibilityState === 'visible') check().catch(() => {}); }, 300000);
+  return { check };
+})();
 async function boot() {
   $('#nav').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
   const watchdog = setTimeout(() => { Diag.log('stuck', { ms: Diag.uptime }); $('#bootMsg') && ($('#bootMsg').textContent = 'Still opening… if this lasts, reload the app.'); }, 20000);
@@ -775,6 +814,7 @@ async function boot() {
   if (!ok) view().insertAdjacentHTML('afterbegin', `<div class="banner">The library didn't open cleanly. Details are in Settings → Error log.</div>`);
   Diag.finish(ok);
   if (ok) setTimeout(() => Cloud.checkNewer().catch((e) => Diag.error('cloud check', e)), 1200);
+  if (ok) setTimeout(() => Update.check().catch(() => {}), 4000);
   if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → From Claude.`, 7000); }).catch((e) => Diag.error('bundles', e));
 }
 boot();
