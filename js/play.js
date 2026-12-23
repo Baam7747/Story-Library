@@ -438,8 +438,8 @@ function buildPrompt(history, cont, extra, ooc) {
   const s = P.story, p = P.p, me = persona();
   const input = history.length && history[history.length - 1].role === 'player' ? history[history.length - 1].text : '';
   const { spot, roster } = splitCast(input);
-  /* a small Keyword Book is cheaper sent whole in the cached part than picked fresh every turn; a big one still goes by trigger words */
-  const kwAll = s.keywords.reduce((a, k) => a + String(k.body || '').length, 0) < 28000;
+  /* only the entries the scene mentions: Google's caching on Gemini Helium proved unreliable (tested Dec 22 2026), so sending the whole book costs full price */
+  const kwAll = false;
   const kw = kwAll ? s.keywords.filter((k) => k.body) : triggeredKeywords(input);
   const sections = [
     ['Basic rules', BASIC_RULES],
