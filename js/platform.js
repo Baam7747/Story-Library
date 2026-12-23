@@ -252,10 +252,15 @@ const PLATFORM = (() => {
     [/gemini-3-flash|gemini-3\.[0-4]-flash/, 0.5, 3], [/gemini-2\.5-flash/, 0.3, 2.5]
   ];
   function priceOf(model) { const p = PRICES.find(([rx]) => rx.test(model)); return p ? { in: p[1], out: p[2] } : null; }
-  function track(model, u) {
+  /* what one request cost, from the token counts Google reports: {usd, in, hit (cached part of in), out} */
+  function costOf(model, u) {
     const p = priceOf(model); if (!p || !u) return null;
-    const hit = Math.min(u.cachedContentTokenCount || 0, u.promptTokenCount || 0);
-    const usd = (((u.promptTokenCount || 0) - hit + hit * cacheRate(model)) * p.in + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * p.out) / 1e6;
+    const inn = u.promptTokenCount || 0, hit = Math.min(u.cachedContentTokenCount || 0, inn), out = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0);
+    return { usd: ((inn - hit + hit * cacheRate(model)) * p.in + out * p.out) / 1e6, in: inn, hit, out };
+  }
+  function track(model, u) {
+    const c = costOf(model, u); if (!c) return null;
+    const usd = c.usd;
     const mon = new Date().toISOString().slice(0, 7);
     get('kv', 'spend').then((sp) => { sp = sp && sp.month === mon ? sp : { month: mon, usd: 0, calls: 0 }; sp.usd += usd; sp.calls++; return put('kv', 'spend', sp); }).catch(() => {});
     return usd;
@@ -320,6 +325,6 @@ const PLATFORM = (() => {
   return {
     ready, blobUrl, putBlob, cfg: () => cfg, modelFor: (m) => pickModel({ model: m }), saveCfg, listModels, exportAll, importAll, usage, persist,
     docsAll: async () => (await exportAllDocs()), blobIds: () => keys('blobs'), blobGet: (id) => get('blobs', id), blobB64: async (id) => { const bl = await get('blobs', id); return bl ? { type: bl.type, data: await b64(bl) } : null; },
-    lastUsage: () => lastUsage, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
+    lastUsage: () => lastUsage, costOf, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
   };
 })();

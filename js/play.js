@@ -585,6 +585,7 @@ async function narrate(cont = false, extra = '') {
         if (Date.now() - lastSave > 2500) persistPartial();
       }
     });
+    const cost = PLATFORM.costOf(res.model || model, res.usage); if (cost) nm.cost = cost;
     const { prose, status, choices } = parseReply(res.text);
     await typerDrain();   // let the reveal finish before the final render
     nm.text = prose; delete nm.raw; delete nm.partial;
@@ -979,10 +980,17 @@ function cloudLine() {
   const txt = { wait: 'Saving to the cloud…', busy: 'Saving to the cloud…', err: 'Last cloud save failed', pause: 'Autosave is paused: another device saved newer progress' }[st.s] || (t ? `Saved to the cloud at ${t}` : 'Cloud save is on');
   return `<div class="cline ${st.s || 'ok'}"><i></i><span class="grow">${txt}</span>${st.s === 'err' ? '<button class="link" data-m="cloud">Try again</button>' : ''}</div>`;
 }
+const cents = (usd) => (usd * 100).toFixed(usd < .1 ? 1 : 0) + '¢';
+/* what the last reply cost, and the average of the last ten */
+function costLine() {
+  const cs = P.msgs.filter((m) => m.cost).slice(-10).map((m) => m.cost); if (!cs.length) return '';
+  const c = cs[cs.length - 1], avg = cs.reduce((a, x) => a + x.usd, 0) / cs.length;
+  return `<div class="cline cost"><span class="grow">Last reply <b>${cents(c.usd)}</b> · ${Math.round(100 * c.hit / (c.in || 1))}% cached${cs.length > 2 ? ` · average <b>${cents(avg)}</b>` : ''}</span></div>`;
+}
 async function playMenu() {
   const w = document.createElement('div'); w.className = 'modal';
   w.innerHTML = `<div class="modal-card pmenu"><h3>${esc(P.p.name)}</h3>
-    ${cloudLine()}
+    ${cloudLine()}${costLine()}
     <h4>Story</h4>
     <button class="btn block" data-m="wiki">${ICON.book} Wiki</button>
     <button class="btn block" data-m="rel">${ICON.heart} Relationships</button>
