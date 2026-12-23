@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Sets up (or updates) the Story Library relay on Cloud Run. Safe to run again.
+set -euo pipefail
+P="${1:?usage: deploy.sh PROJECT_ID}"; R=us-central1; SA="story-relay@$P.iam.gserviceaccount.com"; B="$P-story-relay"
+cd "$(dirname "$0")"
+gcloud config set project "$P" -q
+echo "== turning on services"; gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com storage.googleapis.com
+echo "== private bucket for finished answers (deleted after 3 days)"
+gcloud storage buckets describe "gs://$B" >/dev/null 2>&1 || gcloud storage buckets create "gs://$B" --location=$R --uniform-bucket-level-access --public-access-prevention --soft-delete-duration=0
+echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":3}}]}' > /tmp/lc.json; gcloud storage buckets update "gs://$B" --lifecycle-file=/tmp/lc.json
+echo "== relay account: may only use that bucket"
+gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 || { gcloud iam service-accounts create story-relay --display-name="Story Library relay"; sleep 10; }
+gcloud storage buckets add-iam-policy-binding "gs://$B" --member="serviceAccount:$SA" --role=roles/storage.objectUser >/dev/null
+echo "== deploying"
+gcloud run deploy story-relay --source . --region=$R --service-account="$SA" --set-env-vars="BUCKET=$B" \
+  --no-cpu-throttling --min-instances=0 --max-instances=1 --cpu=1 --memory=512Mi --concurrency=80 --timeout=900 --allow-unauthenticated --quiet
+echo "RELAY URL: $(gcloud run services describe story-relay --region=$R --format='value(status.url)')"
