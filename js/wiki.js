@@ -77,13 +77,26 @@ function candidates(p, c, recent) {
     return { m, hits, score: (m.importance || 1) * 2 + hits * 4 + rec * 2 + (m.from === 'reflection' ? 0.5 : 0) };
   }).filter((x) => x.hits || (x.m.importance || 1) >= 3 || x.m.from === 'start').sort((a, b) => b.score - a.score);
 }
+/* a memory pick lasts for the scene it was made in: same place, same people, at most five replies */
+function sceneKey(p) {
+  const st = p.status || {};
+  return [st.date, st.location, ...arrU(st.present).map((x) => (typeof x === 'string' ? x : x.name || '')).sort()].join('|');
+}
+function pickFor(p, c) {
+  const k = P.recallPick?.[c.id];
+  return k && k.scene === sceneKey(p) && lastNarIndex() - k.at < 10 ? k : null;
+}
 function recallFor(p, c, recent) {
   const cand = candidates(p, c, recent);
-  const pick = P.recallPick?.[c.id];
-  if (pick && pick.at === lastNarIndex()) {
-    const byId = new Map(cand.map((x) => [x.m.id, x.m]));
-    const chosen = pick.ids.map((id) => byId.get(id)).filter(Boolean);
-    if (chosen.length) return chosen.slice(0, RECALL_MAX);
+  const pick = pickFor(p, c);
+  if (pick) {
+    const b = bankCached(p, c.id), byId = new Map([...(b?.start || []), ...(b?.play || [])].map((m) => [m.id, m]));
+    const out = [];
+    const add = (m) => { if (m && !out.some((x) => x.id === m.id)) out.push(m); };
+    if (cand[0]?.hits) add(cand[0].m);            // whatever was just mentioned always gets a place
+    pick.ids.forEach((id) => add(byId.get(id)));
+    cand.forEach((x) => add(x.m));
+    return out.slice(0, RECALL_MAX);
   }
   return cand.slice(0, RECALL_MAX).map((x) => x.m);
 }
@@ -158,6 +171,11 @@ function wikiCompact(p) {
 }
 const jj = (p, job, prompt) => jobJson(p, job, prompt + '\n\nReply with only the JSON value.');
 
+function addKwIdeas(p, list) {
+  const w = wikiOf(p);
+  addUnique(w.kwSuggest, arrU(list).filter((s) => s && arrU(s.keys).length && s.body).map((s) => ({ id: uid('ks'), keys: arrU(s.keys).map(String).slice(0, 5), body: String(s.body), why: String(s.why || '') })), (x) => norm(x.keys[0]));
+  w.kwSuggest = w.kwSuggest.slice(-12);
+}
 const RUN = {
   async archivist(p) {
     const from = (p.lastArchivist || 0), to = total() - 1;
@@ -211,17 +229,15 @@ ${wikiCompact(p)}
 
 RECENT TURNS:
 ${turnsText(Math.max(0, total() - 16), total() - 1, 40000)}`);
-    const w = wikiOf(p);
-    addUnique(w.kwSuggest, arrU(r?.suggest).filter((s) => s && arrU(s.keys).length && s.body).map((s) => ({ id: uid('ks'), keys: arrU(s.keys).map(String).slice(0, 5), body: String(s.body), why: String(s.why || '') })), (x) => norm(x.keys[0]));
-    w.kwSuggest = w.kwSuggest.slice(-12);
+    addKwIdeas(p, r?.suggest);
   },
-  async continuity(p) {
+  async continuity(p, { kw } = {}) {
     const from = Math.max(p.lastAudit || 0, total() - 16), to = total() - 1;
     const canon = [...arrU(p.canon).map((c) => c.text), ...P.story.keywords.filter((k) => k.always).map((k) => k.body)].join('\n');
     const r = await jj(p, 'continuity', `You are the continuity checker for ${storyLine(p)}. Compare the RECENT TURNS with the LOCKED CANON and the WIKI. List real contradictions only (a wrong name, rank, date, relationship, injury, item, who knows what, a fact that conflicts with canon). Ignore style.
-Return JSON: {"issues":[{"msg":12,"problem":"what is wrong","fix":"what is actually true"}],"corrections":["short rule the narrator must follow from now on"]}
+Return JSON: {"issues":[{"msg":12,"problem":"what is wrong","fix":"what is actually true"}],"corrections":["short rule the narrator must follow from now on"]${kw ? ',"suggest":[{"keys":["keyword","alias"],"body":"2-4 sentences of background","why":"one line"}]' : ''}}
 At most 5 corrections, only for issues that could happen again. Empty arrays when everything is consistent.
-
+${kw ? `suggest = up to 3 NEW Keyword Book entries: background worth reminding the narrator of whenever a keyword comes up (a place, a group, a rule, an object, a recurring event). Skip anything these entries already cover: ${P.story.keywords.map((k) => arrU(k.keys).join('/')).join('; ') || 'none'}\n` : ''}
 LOCKED CANON:
 ${canon || '(none)'}
 
@@ -238,6 +254,7 @@ ${turnsText(from, to, 60000)}`);
     c.issues = c.issues.slice(-30);
     addUnique(c.corrections, arrU(r?.corrections).map(String));
     c.corrections = c.corrections.slice(-5);
+    if (kw) addKwIdeas(p, r?.suggest);
     p.lastAudit = to + 1;
   },
   async titles(p, { day, from, to }) {
@@ -248,33 +265,38 @@ THE DAY:
 ${turnsText(from, to, 30000)}`);
     if (r?.title) wikiOf(p).titles[day] = String(r.title).slice(0, 60);
   },
-  async reflection(p, { day, from, to, who }) {
+  async reflection(p, { day, from, to, who, title }) {
     if (!who.length) return;
     const r = await jj(p, 'reflection', `The day ${day} has ended in ${storyLine(p)}. For each character below, write 1-2 private reflections they would carry forward: how they now feel about the player character and what from today they will remember. First person, from their own point of view, in their own voice. Only what they actually saw, heard or were told: for scenes they weren't in, they know nothing beyond what someone told them.
 Characters: ${who.map((id) => { const c = P.story.cast.find((x) => x.id === id); return `${id} (${c?.name}; ${c?.personality?.slice(0, 120) || ''})`; }).join('; ')}
-Return JSON: {"memories":[{"who":"cast_id","text":"I …","keys":["2-4 trigger words"],"importance":2}]}
+Return JSON: {"memories":[{"who":"cast_id","text":"I …","keys":["2-4 trigger words"],"importance":2}]${title ? ',"title":"a short, evocative title for this day, at most 6 words"' : ''}}
 
 THE DAY:
 ${turnsText(from, to, 60000)}`);
+    if (title && r?.title) wikiOf(p).titles[day] = String(r.title).slice(0, 60);
     await addMemories(p, r?.memories, 'reflection', to);
     p.lastReflectDay = day;
   },
+  /* one request for everyone in the scene, and only when the scene changed since the last pick */
   async recall(p) {
     const recent = recentText('');
     P.recallPick = P.recallPick || {};
     const { spot } = splitCast('');
+    const need = [];
     for (const c of spot) {
+      if (pickFor(p, c)) continue;
       await bankOf(p, c.id);
       const cand = candidates(p, c, recent);
-      if (cand.length <= RECALL_MAX + 4) continue;
-      const list = cand.slice(0, 30);
-      const r = await jj(p, 'recall', `Pick the ${RECALL_MAX} memories ${c.name} would most naturally have in mind right now, given the current scene.
-Scene: ${recent.slice(-3000)}
-Memories:
-${list.map((x) => `${x.m.id}: ${x.m.text}`).join('\n')}
-Return JSON: {"ids":["id", "…"]}`);
-      P.recallPick[c.id] = { ids: arrU(r?.ids).map(String), at: lastNarIndex() };
+      if (cand.length > RECALL_MAX + 4) need.push({ c, list: cand.slice(0, 30) });
     }
+    if (!need.length) return;
+    const r = await jj(p, 'recall', `For each character below, pick the ${RECALL_MAX} memories they would most naturally have in mind right now, given the current scene.
+Scene: ${recent.slice(-3000)}
+
+${need.map(({ c, list }) => `${c.id} (${c.name}):\n${list.map((x) => `${x.m.id}: ${x.m.text}`).join('\n')}`).join('\n\n')}
+
+Return JSON: {"picks":{"character_id":["memory id", "…"]}}`);
+    for (const { c } of need) P.recallPick[c.id] = { ids: arrU(r?.picks?.[c.id]).map(String), at: lastNarIndex(), scene: sceneKey(p) };
   }
 };
 
@@ -286,15 +308,16 @@ async function afterReplyJobs(prevDate) {
   await Promise.all(spot.map((c) => bankOf(p, c.id).catch(() => null)));   // memory banks ready for the next prompt
   p.sinceArch = (p.sinceArch || 0) + 1; p.sinceAudit = (p.sinceAudit || 0) + 1;
   if (p.sinceArch >= (p.settings.archivistEvery || 4)) { p.sinceArch = 0; enqueue('archivist', p); }
-  if (p.sinceAudit >= (p.settings.auditEvery || 8)) { p.sinceAudit = 0; enqueue('continuity', p); enqueue('keywords', p); }
+  if (p.sinceAudit >= (p.settings.auditEvery || 8)) { p.sinceAudit = 0; if (jobOn(p, 'continuity')) enqueue('continuity', p, { kw: jobOn(p, 'keywords') }); else enqueue('keywords', p); }   // both read the same turns: one request
   const day = p.status?.date;
   if (prevDate && day && prevDate !== day && p.lastReflectDay !== prevDate) {
     let from = -1, to = -1; const who = new Set();
     P.msgs.forEach((m, i) => { if (m.role === 'narrator' && m.st?.date === prevDate) { if (from < 0) from = P.base + i; to = P.base + i; for (const x of arrU(m.st.present)) { const c = findChar(typeof x === 'string' ? x : x.name); if (c) who.add(c.id); } } });
     if (from >= 0) {
       enqueue('archivist', p);                                   // capture the day's facts first
-      enqueue('titles', p, { day: prevDate, from: Math.max(0, from - 1), to });
-      enqueue('reflection', p, { day: prevDate, from: Math.max(0, from - 1), to, who: [...who] });
+      const both = who.size && jobOn(p, 'reflection') && jobOn(p, 'titles');   // both read the whole day: one request
+      if (!both) enqueue('titles', p, { day: prevDate, from: Math.max(0, from - 1), to });
+      enqueue('reflection', p, { day: prevDate, from: Math.max(0, from - 1), to, who: [...who], title: both });
     }
   }
   if (jobOn(p, 'recall')) enqueue('recall', p);

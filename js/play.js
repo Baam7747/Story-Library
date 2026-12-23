@@ -438,7 +438,9 @@ function buildPrompt(history, cont, extra, ooc) {
   const s = P.story, p = P.p, me = persona();
   const input = history.length && history[history.length - 1].role === 'player' ? history[history.length - 1].text : '';
   const { spot, roster } = splitCast(input);
-  const kw = triggeredKeywords(input);
+  /* a small Keyword Book is cheaper sent whole in the cached part than picked fresh every turn; a big one still goes by trigger words */
+  const kwAll = s.keywords.reduce((a, k) => a + String(k.body || '').length, 0) < 28000;
+  const kw = kwAll ? s.keywords.filter((k) => k.body) : triggeredKeywords(input);
   const sections = [
     ['Basic rules', BASIC_RULES],
     ['Output format', OUTPUT_FORMAT + '\n' + changeFormat()],
@@ -447,8 +449,8 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Guideline', fmtNote(s.guideline)],
     ['Player character', me ? `${me.name}${me.desc ? '\n' + me.desc : ''}${sheetText(sheetFor('player')) ? '\n\nCHARACTER SHEET\n' + sheetText(sheetFor('player')) : ''}${statLevelPrompts(sheetFor('player')) ? '\n' + statLevelPrompts(sheetFor('player')) : ''}` : ''],
     ['Style samples (the target voice: match their energy, cadence, reactions and kind of detail; never reuse their events or lines)', s.styleSamples.filter(Boolean).map((x, i) => `--- Sample ${i + 1} ---\n${toOOC(x)}`).join('\n\n')],
-    ['Keyword Book (always on)', kw.filter((k) => k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
-    ['Keyword Book', kw.filter((k) => !k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
+    ['Keyword Book (background: use an entry when it is relevant)', kw.filter((k) => kwAll || k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
+    ['Keyword Book', kw.filter((k) => !kwAll && !k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
     ...memorySections(p),
     ['Cast off-screen', roster.map((c) => `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}${castMet(p, c) ? (p.rels?.[c.id] ? ' · relationship ' + p.rels[c.id].value : '') : ' · not met yet'}`).join('\n')],
     ['Cast in scene or just mentioned', spot.map((c) => castBlock(c, recentText(input))).join('\n\n') || 'None.'],
@@ -470,7 +472,7 @@ function buildPrompt(history, cont, extra, ooc) {
      The parts that change every turn ride along with the latest message instead. */
   const STATIC = new Set(['Basic rules', 'Output format', 'Narrator rules', 'Plot', 'Guideline', 'Direction (narrator only, never shown)', 'Standing rule from the player']);
   /* these change only now and then (a new chapter, a new canon fact), so they sit at the end of the cached part */
-  const SLOW = ['Location pictures', 'Keyword Book (always on)', 'Locked canon', 'Story so far (oldest events)', 'Earlier arcs', 'Recent chapters'];
+  const SLOW = ['Location pictures', 'Keyword Book (background', 'Locked canon', 'Story so far (oldest events)', 'Earlier arcs', 'Recent chapters'];
   const isSlow = (h) => SLOW.some((x) => h.startsWith(x));
   const fmt = (list) => list.map(([h, t]) => `=== ${h.toUpperCase()} ===\n${t}`).join('\n\n');
   const fixedPart = sections.filter(([h]) => STATIC.has(h) || h.startsWith('Style samples'));
@@ -568,6 +570,8 @@ async function narrate(cont = false, extra = '') {
   const prevDate = P.p.status?.date || '';
   P.msgs.push(nm);
   const idx = P.base + P.msgs.length - 1;
+  if (P.bgFor && P.bgFor.cost) P.bgFor.cost.bg = PLATFORM.bgUsd() - P.bgFrom;   // what the background jobs after the last reply cost
+  P.bgFor = nm; P.bgFrom = PLATFORM.bgUsd();
   P.busy = true; P.t0 = Date.now(); P.ctl = new AbortController();
   renderFeed(true);
   let lastSave = 0;
@@ -985,7 +989,8 @@ const cents = (usd) => (usd * 100).toFixed(usd < .1 ? 1 : 0) + '¢';
 function costLine() {
   const cs = P.msgs.filter((m) => m.cost).slice(-10).map((m) => m.cost); if (!cs.length) return '';
   const c = cs[cs.length - 1], avg = cs.reduce((a, x) => a + x.usd, 0) / cs.length;
-  return `<div class="cline cost"><span class="grow">Last reply <b>${cents(c.usd)}</b> · ${Math.round(100 * c.hit / (c.in || 1))}% cached${cs.length > 2 ? ` · average <b>${cents(avg)}</b>` : ''}</span></div>`;
+  const bs = P.msgs.filter((m) => m.cost && m.cost.bg != null).slice(-20).map((m) => m.cost.bg), bg = bs.reduce((a, x) => a + x, 0) / (bs.length || 1);
+  return `<div class="cline cost"><span class="grow">Last reply <b>${cents(c.usd)}</b> · ${Math.round(100 * c.hit / (c.in || 1))}% cached${cs.length > 2 ? ` · average <b>${cents(avg)}</b>` : ''}${bs.length > 7 ? `<br>With background work: about <b>${cents(avg + bg)}</b> a turn` : ''}</span></div>`;
 }
 async function playMenu() {
   const w = document.createElement('div'); w.className = 'modal';

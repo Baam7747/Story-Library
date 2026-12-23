@@ -230,7 +230,7 @@ const PLATFORM = (() => {
       throw e;
     }
     const j = await r.json();
-    track(model, j.usageMetadata);
+    bgUsd += track(model, j.usageMetadata) || 0;
     const c = j.candidates && j.candidates[0];
     const text = partsText(c);
     const reason = c && c.finishReason;
@@ -241,7 +241,7 @@ const PLATFORM = (() => {
     if (!opts._retried) return sample.json(input, { ...opts, _retried: true, maxTokens: 65536 });
     throw err('bad_json', reason === 'MAX_TOKENS' ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.');
   };
-  let lastUsage = null;
+  let lastUsage = null, bgUsd = 0;   // bgUsd: background requests since the app opened
   /* rough cost estimate, US$ per million tokens (input, output); thinking counts as output.
      Prices change: this is a guide, not a bill. */
   const cacheRate = (model) => (/gemini-4|helium|hydrogen|neon|carbon|argon/.test(model) ? .05 : .1);   // repeated prompt parts are billed at a small share of the input price
@@ -325,6 +325,6 @@ const PLATFORM = (() => {
   return {
     ready, blobUrl, putBlob, cfg: () => cfg, modelFor: (m) => pickModel({ model: m }), saveCfg, listModels, exportAll, importAll, usage, persist,
     docsAll: async () => (await exportAllDocs()), blobIds: () => keys('blobs'), blobGet: (id) => get('blobs', id), blobB64: async (id) => { const bl = await get('blobs', id); return bl ? { type: bl.type, data: await b64(bl) } : null; },
-    lastUsage: () => lastUsage, costOf, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
+    lastUsage: () => lastUsage, costOf, bgUsd: () => bgUsd, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
   };
 })();
