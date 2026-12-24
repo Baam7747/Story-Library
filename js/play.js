@@ -702,9 +702,10 @@ async function keepReply() {
 function renderPlay() {
   const s = P.story, p = P.p;
   document.body.classList.add('playing');
-  topbar(P.story?.title || p.name, () => leavePlay(), `<button class="mpill" id="modelBtn" aria-label="Narrator model and playthrough settings"><i></i><span>${esc(modelShort())}</span>${ICON.chev || '⌄'}</button><button class="icon-btn" id="menuBtn" aria-label="Menu">${ICON.menu}</button>`);
+  topbar(P.story?.title || p.name, () => leavePlay(), `<button class="mpill" id="modelBtn" aria-label="Narrator model and playthrough settings"><i></i><span>${esc(modelShort())}</span>${ICON.chev || '⌄'}</button>${P.story?.statDefs?.length || hasMoney() ? `<button class="icon-btn statbtn" id="statBtn" aria-label="My stats">${ICON.user}</button>` : ''}<button class="icon-btn" id="menuBtn" aria-label="Menu">${ICON.menu}</button>`);
   $('#modelBtn').onclick = () => openPlaySettings();
   $('#menuBtn').onclick = () => playMenu();
+  if ($('#statBtn')) $('#statBtn').onclick = () => openSheet('player');
   view().innerHTML = `<div id="qPlay"></div><div id="feed" class="feed"></div><div id="chips" class="chips"></div>
   <div class="composer" id="composer">
     <button id="toLatest" class="tolatest" aria-label="Back to the latest message" hidden>↓ Latest</button>
