@@ -503,6 +503,14 @@ body.playing .tbl .tr{border-color:#2e2e33}
 .onoted{margin:-4px 0 10px} .onoted summary{list-style:none;display:inline-block;color:#7aa7ff;font-weight:700} .onoted summary::-webkit-details-marker{display:none}
 
 .say .spk{font-weight:400!important;letter-spacing:0} .say .bar{color:#6a6a70}
+.tolatest{position:absolute;right:16px;top:-52px;z-index:2;border:0;border-radius:999px;min-height:40px;padding:0 16px;background:#2b2b31;color:#f2f2f4;font:700 14px/1 Nunito,system-ui,sans-serif;box-shadow:inset 0 0 0 1px #44444c,0 6px 18px rgba(0,0,0,.45);cursor:pointer}
+.tolatest[hidden]{display:none}
+body.playing main#view{padding-top:14px}
+.rrow.slim{display:block;padding:0}.rrow.slim>summary{display:flex;gap:12px;align-items:center;padding:9px 12px;cursor:pointer;list-style:none;min-height:60px}.rrow.slim>summary::-webkit-details-marker{display:none}
+.rmain{flex:1;min-width:0;display:grid;gap:4px}.rtop{display:flex;align-items:baseline;gap:8px;min-width:0}.rtop b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rtop .rv{margin-left:auto;font-size:16px;color:inherit}
+.rlv{font-size:12.5px;font-weight:800;color:var(--t);white-space:nowrap}.rbl{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rrow.slim[open] .rbl{white-space:normal}
+.rbar.tone{display:block;height:4px}.rbar.tone i,body.playing .rbar.tone i{background:var(--t)}.rmore{padding:4px 14px 14px;display:grid;gap:8px}
+.whoimg{display:block;width:100%;border-radius:14px;aspect-ratio:1216/832;object-fit:cover}
 </style>
 <div id="app">
   <header class="topbar" id="topbar">

@@ -229,24 +229,26 @@ function markSpeakers(p, text) {
   }
 }
 /* ---------- relationships panel ---------- */
+/* warmer as it grows: red (hostile), grey, blue, violet, pink */
+function relTone(v) { const sc = relScale(); if (v < Math.max(0, sc.min) || v < 0) return '#f87171'; const p = v / Math.max(1, sc.max); return p < .2 ? '#94a3b8' : p < .4 ? '#60a5fa' : p < .65 ? '#a78bfa' : '#f472b6'; }
+function relBar(v) { const sc = relScale(), pct = v < 0 ? v / Math.min(-1, sc.min) : v / Math.max(1, sc.max); return `<span class="rbar tone"><i style="width:${clamp(Math.round(100 * pct), 2, 100)}%;--t:${relTone(v)}"></i></span>`; }
 function openRelPanel() {
   const sc = relScale();
   const known = P.story.cast.filter((c) => hasMet(P.p, c));
   const rest = P.story.cast.filter((c) => !hasMet(P.p, c));
   const row = (c, met) => {
     const r = met ? relOf(c) : { value: c.rel ?? sc.start, blurb: c.relBlurb || '', log: [] };
-    const lv = levelFor(sc.levels, r.value); const pct = Math.round(100 * (r.value - sc.min) / Math.max(1, sc.max - sc.min));
-    return `<div class="rrow">${avatar(portraitOf(c, 'neutral'), c.name, 48)}<div class="grow">
-      <div class="row"><b class="grow">${esc(c.name)}</b><span class="rv">${r.value}<span class="faint">/${sc.max}</span></span></div>
-      <div class="rbar"><i style="width:${clamp(pct, 2, 100)}%"></i></div>
-      <div class="small">${lv?.name ? `<span class="pill v">${esc(lv.name)}</span> ` : ''}${esc(r.blurb || (met ? '' : 'Not met yet'))}</div>
-      ${r.log.length ? `<details class="rlog"><summary class="faint small">History (${r.log.length})</summary>${r.log.map((x, i) => [x, i]).reverse().map(([x, i]) => `<div class="small hrow">${x.delta ? `<b class="${x.delta < 0 ? 'neg' : 'posv'}">${x.delta > 0 ? '+' : ''}${x.delta}</b> ` : ''}${esc(x.why || '')}${met ? `<button class="xbtn" data-rlx="${esc(c.id)}" data-i="${i}" aria-label="Remove from history">✕</button>` : ''}</div>`).join('')}</details>` : ''}
-      <div class="rbtns">${met ? `<button class="btn ghost sm" data-rel-edit="${esc(c.id)}">${ICON.edit} Adjust</button>` : ''}${P.story.statDefs.length || sheetHas(c.sheet) ? `<button class="btn ghost sm" data-sheet="${esc(c.id)}">Sheet</button>` : ''}</div>
-    </div></div>`;
+    const lv = levelFor(sc.levels, r.value);
+    return `<details class="rrow slim" name="rel"><summary>${avatar(portraitOf(c, 'neutral'), c.name, 42)}<span class="rmain">
+      <span class="rtop"><b>${esc(c.name)}</b><span class="rlv" style="--t:${relTone(r.value)}">${esc(lv?.name || '')}</span><span class="rv">${r.value}</span></span>
+      ${relBar(r.value)}<span class="rbl">${esc(r.blurb || (met ? '' : 'Not met yet'))}</span></span></summary>
+      <div class="rmore"><div class="rbtns">${met ? `<button class="btn ghost sm" data-rel-edit="${esc(c.id)}">${ICON.edit} Adjust</button>` : ''}${P.story.statDefs.length || sheetHas(c.sheet) ? `<button class="btn ghost sm" data-sheet="${esc(c.id)}">Sheet</button>` : ''}<button class="btn ghost sm" data-rwiki="${esc(c.id)}">Wiki</button></div>
+      ${r.log.length ? `<div class="faint small">History (${r.log.length})</div><div class="rlog">${r.log.map((x, i) => [x, i]).reverse().map(([x, i]) => `<div class="small hrow">${x.delta ? `<b class="${x.delta < 0 ? 'neg' : 'posv'}">${x.delta > 0 ? '+' : ''}${x.delta}</b> ` : ''}${esc(x.why || '')}${met ? `<button class="xbtn" data-rlx="${esc(c.id)}" data-i="${i}" aria-label="Remove from history">✕</button>` : ''}</div>`).join('')}</div>` : '<p class="faint small" style="margin:0">No changes yet.</p>'}</div></details>`;
   };
   sheetModal('Relationships', `<div class="list">${known.sort((a, b) => relOf(b).value - relOf(a).value).map((c) => row(c, true)).join('')}
     ${rest.length ? `<details class="rest"><summary class="muted">Everyone else (${rest.length})</summary><div class="list" style="margin-top:10px">${rest.map((c) => row(c, false)).join('')}</div></details>` : ''}</div>`,
   (w) => w.addEventListener('click', async (e) => {
+    const wk = e.target.closest('[data-rwiki]'); if (wk) { w.remove(); return openWiki('char', wk.dataset.rwiki); }
     const b = e.target.closest('[data-sheet]'); if (b) { w.remove(); return openSheet(b.dataset.sheet); }
     const x = e.target.closest('[data-rlx]');
     if (x) { snapshot('relationship'); relOf(P.story.cast.find((c) => c.id === x.dataset.rlx)).log.splice(+x.dataset.i, 1); await PlayStore.saveMeta(); w.remove(); return openRelPanel(); }
@@ -285,6 +287,7 @@ function openSheet(who = 'player') {
     <div class="sh">${ICON.bolt} Skills</div>${sh.skills.length ? `<div class="list">${sh.skills.map((k) => `<div class="item"><b>${esc(k.name)}</b>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">None yet. The narrator adds skills as they are earned.</p>'}
     <div class="sh">${ICON.bag} Inventory</div>${sh.items.length ? `<div class="list">${sh.items.map((k) => `<div class="item"><div class="row"><b class="grow">${esc(k.name)}</b><span class="pill">×${esc(k.qty ?? 1)}</span></div>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Empty.</p>'}
     ${sh.custom.filter((x) => x.title || x.text).map((x) => `<div class="sh">${ICON.doc} ${esc(x.title || 'Notes')}</div><p class="pre small">${esc(x.text)}</p>`).join('')}
+    ${who === 'player' && defs.some((d) => (d.levels || []).length || d.desc) ? `<button class="btn ghost block" data-sact="levels" style="margin-top:14px">What the stats and levels mean</button>` : ''}
     <div class="row end" style="margin-top:14px"><button class="btn ghost" data-sact="copy">${ICON.copy} Copy</button><button class="btn" data-sact="edit">${ICON.edit} Edit</button><button class="btn primary" data-close>Close</button></div>`;
   const w = sheetModal(`${name} · Character sheet`, view(), null);
   const body = $('.mbody', w);
@@ -295,6 +298,7 @@ function openSheet(who = 'player') {
   body.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-sact],[data-act]'); if (!b) return;
     const a = b.dataset.sact || b.dataset.act;
+    if (a === 'levels') return openStatPanel();
     if (a === 'copy') { try { await navigator.clipboard.writeText(`${name}\n${sheetText(sh) || '(empty sheet)'}`); toast('Sheet copied'); } catch (_) { toast('Copy is blocked here.'); } }
     if (a === 'edit') showEdit();
     if (a === 'add') { getPath(holder, b.dataset.list).push(TEMPLATES[b.dataset.tpl]()); showEdit(); }

@@ -280,7 +280,7 @@ function readerHtml(text) {
       const c = findChar(m[1]); const id = portraitOf(c, m[2]);
       if (c && id) {
         const cap = `${c.name} · ${moodName(c, m[2])}`;
-        out.push(`<figure class="sport"><img src="${esc(imgUrl(id))}" alt="${esc(cap)}" loading="lazy" data-zoom="${esc(id)}" data-cap="${esc(cap)}"><figcaption><b>${esc(c.name)}</b> · ${esc(moodName(c, m[2]))}</figcaption></figure>`);
+        out.push(`<figure class="sport"><img src="${esc(imgUrl(id))}" alt="${esc(cap)}" loading="lazy" data-zoom="${esc(id)}" data-cap="${esc(cap)}" data-who="${esc(c.id)}"><figcaption><b>${esc(c.name)}</b> · ${esc(moodName(c, m[2]))}</figcaption></figure>`);
       }
       continue;
     }
@@ -705,13 +705,18 @@ function renderPlay() {
   topbar(P.story?.title || p.name, () => leavePlay(), `<button class="mpill" id="modelBtn" aria-label="Narrator model and playthrough settings"><i></i><span>${esc(modelShort())}</span>${ICON.chev || '⌄'}</button><button class="icon-btn" id="menuBtn" aria-label="Menu">${ICON.menu}</button>`);
   $('#modelBtn').onclick = () => openPlaySettings();
   $('#menuBtn').onclick = () => playMenu();
-  view().innerHTML = `<div id="pstat"></div><div id="qPlay"></div><div id="feed" class="feed"></div><div id="chips" class="chips"></div>
+  view().innerHTML = `<div id="qPlay"></div><div id="feed" class="feed"></div><div id="chips" class="chips"></div>
   <div class="composer" id="composer">
+    <button id="toLatest" class="tolatest" aria-label="Back to the latest message" hidden>↓ Latest</button>
     <div id="cmdList" class="cmdlist" hidden></div>
     <div class="cbar ooc-box"><textarea id="say" rows="1" placeholder="What do you do?" aria-label="Your action"></textarea>
     <div class="crow"><button class="icon-btn slash star" id="starBtn" aria-label="Action (asterisks)" title="Action">✱</button><button class="icon-btn slash" id="slashBtn" aria-label="Commands" title="Commands">/</button><button class="oocbtn" id="oocBtn" aria-pressed="false" title="Out-of-character aside">OOC</button><span class="grow"></span>
     <button class="icon-btn send" id="sendBtn" aria-label="Send">${ICON.send}</button></div></div>
   </div>`;
+  /* appears only when far from the end, and only moves the page when tapped */
+  const vw = view(), tl = $('#toLatest');
+  const far = () => { if (tl.isConnected) tl.hidden = vw.scrollHeight - vw.scrollTop - vw.clientHeight < vw.clientHeight * 1.5; };
+  vw.onscroll = far; tl.onclick = () => { vw.scrollTop = vw.scrollHeight; far(); };
   const say = $('#say');
   const box = document.querySelector('.ooc-box');
   const compact = () => box && box.classList.toggle('compact', document.activeElement !== say && !say.value.trim());
@@ -743,7 +748,6 @@ function renderPlay() {
     if (sc) { e.stopPropagation(); const i = +sc.closest('[data-i]').dataset.i - P.base; const m = P.msgs[i]; return openScenePanel((m && m.st) || P.p.status || {}); }
     onFeedClick(e);
   });
-  $('#pstat').onclick = (e) => { const b = e.target.closest('[data-sb]'); if (b) openStatPanel(b.dataset.sb === '__money' ? '' : b.dataset.sb); };
   $('#slashBtn').onclick = () => openCommandSheet();
   $('#cmdList').onclick = (e) => { const b = e.target.closest('[data-cmd]'); if (!b) return; pickCommand(b.dataset.cmd); };
   $('#qPlay').onclick = onQueueClick; paintQueue();
@@ -762,7 +766,7 @@ function leavePlay() {
   document.body.classList.remove('playing');
   P.p = null; go('library');
 }
-/* ---------- OOC-style top stats bar ---------- */
+/* ---------- stats panel (from My sheet) ---------- */
 const BAR_COLORS = ['#f87171', '#a78bfa', '#fb923c', '#4ade80', '#60a5fa', '#f472b6', '#facc15', '#2dd4bf'];
 function barDefs() {
   const defs = P.story?.statDefs || [];
@@ -776,16 +780,6 @@ function levelBand(d, v) {
   const cur = levelFor(d.levels, v); const i = cur ? ls.indexOf(cur) : -1;
   const lo0 = cur ? (cur.at ?? 0) : (d.min ?? 0), lo = lo0 < 0 && v >= 0 ? 0 : lo0, hi = ls[i + 1] ? ls[i + 1].at : (d.max ?? 100);
   return { cur, ls, pct: clamp(Math.round(100 * (v - lo) / Math.max(1, hi - lo)), 0, 100) };
-}
-function statBarHtml() {
-  if (!P.p) return '';
-  const sh = sheetFor('player');
-  const chips = barDefs().map((d, i) => {
-    const v = statEff(sh, d), b = levelBand(d, v), col = BAR_COLORS[i % BAR_COLORS.length];
-    return `<button class="sb" data-sb="${esc(d.id)}" style="--c:${col}" aria-label="${esc(d.name)}: ${v}${b.cur?.name ? ', ' + esc(b.cur.name) : ''}"><span class="si">${esc(d.icon || d.name.charAt(0))}</span><span class="sl">${esc(b.cur?.name || d.name)}</span><span class="st"><i style="width:${Math.max(3, b.pct)}%"></i></span><span class="sv">${v}</span></button>`;
-  });
-  if (hasMoney()) chips.push(`<button class="sb" data-sb="__money" style="--c:#fcd34d"><span class="si">💰</span><span class="sv">${esc(fmtMoney(sh.money))}</span></button>`);
-  return chips.length ? `<div class="sbar" role="toolbar" aria-label="Stats">${chips.join('')}</div>` : '';
 }
 function openStatPanel(focus) {
   const sh = sheetFor('player');
@@ -873,7 +867,6 @@ function msgHtml(m, i, isLast) {
 }
 function renderFeed(stick) {
   const feed = $('#feed'); if (!feed) return;
-  $('#pstat').innerHTML = statBarHtml();
   const start = Math.max(0, P.msgs.length - P.shown);
   const more = start > 0 || P.base > 0;
   const lastPlayerWaiting = !P.busy && P.msgs.length && P.msgs[P.msgs.length - 1].role === 'player';
@@ -948,6 +941,19 @@ function paintNow(text) {
     while (el.childNodes.length > next.length) el.lastChild.remove();
   });
 }
+/* tapping a portrait in the story: who this is and where you stand with them */
+function openWho(id, img, cap) {
+  const c = P.story.cast.find((x) => x.id === id); if (!c) return;
+  const met = hasMet(P.p, c), r = met ? relOf(c) : null, sc = relScale(), lv = r ? levelFor(sc.levels, r.value) : null, last = r?.log[r.log.length - 1];
+  const mood = String(cap || '').split(' · ').pop();
+  const w = sheetModal(c.name, `<img class="whoimg" src="${esc(imgUrl(img))}" alt="${esc(cap || c.name)}">
+    <p class="muted small" style="margin:10px 0 0">${esc([c.role, mood && `Looks ${mood.toLowerCase()} here`].filter(Boolean).join(' · '))}</p>
+    ${r ? `<div class="row" style="margin-top:12px"><b class="grow">${esc(lv?.name || 'Relationship')}</b><span class="rv">${r.value}<span class="faint">/${sc.max}</span></span></div>
+    ${relBar(r.value)}${r.blurb ? `<p style="margin:10px 0 0">${esc(r.blurb)}</p>` : ''}
+    ${last && last.why ? `<p class="muted small" style="margin:8px 0 0">Last change: ${last.delta ? `<b class="${last.delta < 0 ? 'neg' : 'posv'}">${last.delta > 0 ? '+' : ''}${last.delta}</b> ` : ''}${esc(last.why)}</p>` : ''}` : '<p class="muted" style="margin:12px 0 0">You haven\'t spoken with them yet.</p>'}
+    <button class="btn primary block" data-wiki style="margin-top:16px">${ICON.book} Open wiki page</button>`);
+  $('[data-wiki]', w).onclick = () => { w.remove(); openWiki('char', id); };
+}
 function onFeedClick(e) {
   const mb = e.target.closest('[data-mem]');
   if (mb) return runMemory(P.p);
@@ -960,6 +966,7 @@ function onFeedClick(e) {
     if (a.dataset.act === 'keep') return keepReply();
   }
   const z = e.target.closest('[data-zoom]');
+  if (z && z.dataset.who) return openWho(z.dataset.who, z.dataset.zoom, z.dataset.cap);
   if (z) {
     const w = document.createElement('div'); w.className = 'modal zoom';
     w.innerHTML = `<figure class="zfig"><img src="${esc(imgUrl(z.dataset.zoom))}" alt=""><figcaption>${esc(z.dataset.cap || '')}</figcaption></figure>`;

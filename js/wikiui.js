@@ -9,12 +9,14 @@
 const WK = { view: 'home', id: null, q: '', mood: null, cat: 'characters' };
 
 function openWiki(view = 'home', id = null) {
-  Object.assign(WK, { view, id, mood: null });
+  if (route === 'play') WK.top = $('#view').scrollTop;   // come back to the same spot in the story
+  Object.assign(WK, { view, id, mood: null, direct: view === 'char' && route === 'play' });
   route = 'wiki'; render(); window.scrollTo(0, 0);
 }
 function wkBack() {
-  if (WK.view !== 'home') { WK.view = 'home'; WK.id = null; renderWiki(); return window.scrollTo(0, 0); }
-  route = 'play'; render();
+  if (WK.view !== 'home' && !WK.direct) { WK.view = 'home'; WK.id = null; renderWiki(); return window.scrollTo(0, 0); }
+  WK.direct = false; route = 'play'; render();
+  const t = WK.top; if (t != null) requestAnimationFrame(() => requestAnimationFrame(() => { $('#view').scrollTop = t; }));
 }
 const wkParas = (t) => String(t || '').split(/\n{2,}/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${inlineFmt(x)}</p>`).join('');
 const wkBullets = (arr) => `<ul class="wkl">${arr.map((x) => `<li>${inlineFmt(x)}</li>`).join('')}</ul>`;
@@ -102,7 +104,7 @@ async function renderWikiChar(cid) {
   const bgParts = String(c.background || '').split(' · ').map((x) => x.trim()).filter(Boolean);
   const born = bgParts.find((x) => /^Born /i.test(x));
   let aff = false;
-  const facts = [['Name', c.name], ['Role', c.role], ...bgParts.filter((x) => x !== born).map((x) => {
+  const facts = [['Role', c.role], ...bgParts.filter((x) => x !== born).map((x) => {
     if (/\b[A-Z]{1,2}-rank\b|\brank\b/i.test(x) && x.length < 24) return ['Rank', x];
     if (!aff) { aff = true; return ['Affiliation', x]; }
     return ['Ability', x];
@@ -113,15 +115,13 @@ async function renderWikiChar(cid) {
     ['personality', 'Personality', c.personality && wkParas(c.personality)],
     ['speech', 'Speech', c.speech && wkParas(c.speech)],
     ['known', `What ${esc(persona()?.name.split(' ')[0] || 'you')} knows`, e.known.length ? `<ul class="wkl">${e.known.map((k, i) => `<li>${esc(k)}<button class="xbtn" data-wx="known:${esc(cid)}" data-i="${i}" aria-label="Remove">✕</button></li>`).join('')}</ul>` : '<p class="muted">Nothing learned yet.</p>'],
-    ['relationship', `Relationship with ${esc(persona()?.name.split(' ')[0] || 'you')}`, r ? `<div class="wkrelbox"><div class="row"><b class="grow">${lv?.name ? esc(lv.name) : 'Relationship'}</b><span class="rv">${r.value}<span class="faint">/${sc.max}</span></span></div><div class="rbar"><i style="width:${clamp(Math.round(100 * (r.value - sc.min) / Math.max(1, sc.max - sc.min)), 2, 100)}%"></i></div>${r.blurb ? `<p>${esc(r.blurb)}</p>` : ''}</div>
+    ['relationship', `Relationship with ${esc(persona()?.name.split(' ')[0] || 'you')}`, r ? `<div class="wkrelbox"><div class="row"><b class="grow">${lv?.name ? esc(lv.name) : 'Relationship'}</b><span class="rv">${r.value}<span class="faint">/${sc.max}</span></span></div>${relBar(r.value)}${r.blurb ? `<p>${esc(r.blurb)}</p>` : ''}</div>
       ${r.log.length ? `<h4 class="wkh4">History</h4><ul class="wkl wkhist">${r.log.slice().reverse().map((x) => `<li>${x.delta ? `<b class="${x.delta < 0 ? 'neg' : 'posv'}">${x.delta > 0 ? '+' : ''}${x.delta}</b> ` : ''}${esc(x.why || '')}</li>`).join('')}</ul>` : ''}<button class="btn ghost sm" data-wrel="1">Adjust in Relationships</button>` : '<p class="muted">Not met yet.</p>'],
     ['memories', 'Memories', `${mems.length ? `<ul class="wkl">${mems.slice(0, 6).map((m) => `<li><span class="stars">${'★'.repeat(m.importance || 1)}</span> ${esc(m.text)}${m.day ? ` <span class="faint small">(${esc(m.day)})</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No memories from play yet.</p>'}<button class="btn ghost sm" data-wm="${esc(cid)}">${ICON.brain} All memories${b ? ` (${b.start.length + b.play.length})` : ''}</button>`],
     ['notes', 'Narrator notes', `<details class="spoiler"><summary>Spoilers · only the narrator knows these</summary>${c.secret ? `<p><b>Secret:</b> ${esc(c.secret)}</p>` : ''}${e.hidden.length ? `<ul class="wkl">${e.hidden.map((k, i) => `<li>${esc(k)}<button class="xbtn" data-wx="hidden:${esc(cid)}" data-i="${i}" aria-label="Remove">✕</button></li>`).join('')}</ul>` : ''}${!c.secret && !e.hidden.length ? '<p class="muted">None.</p>' : ''}</details>`]
   ].filter((s) => s[2]);
   view().innerHTML = `<article class="wk wkart">
-    <h1 class="wktitle">${esc(c.name)}</h1>
     <aside class="wkinfo">
-      <div class="wkinfohead">${esc(c.name)}</div>
       ${mood ? `<figure class="wkimg"><img src="${esc(imgUrl(c.portraits[mood]))}" alt="${esc(c.name)} · ${esc(mood)}" data-zoom="${esc(c.portraits[mood])}"><figcaption>${esc(mood.charAt(0).toUpperCase() + mood.slice(1))}</figcaption></figure>
         ${moods.length > 1 ? `<div class="wkmoods">${moods.map((m) => `<button data-mood="${esc(m)}" aria-pressed="${m === mood}">${esc(m)}</button>`).join('')}</div>` : ''}` : ''}
       <div class="wkinfosec">Information</div>
