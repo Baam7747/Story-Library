@@ -483,11 +483,12 @@ function buildPrompt(history, cont, extra, ooc) {
   const head = system + '\n\n' + live;
   const tail = `\n\n(Narrator: write the next scene now in the OOC format, narration as plain paragraphs and dialogue as 💬 Name | "…"${s.reminder ? '. Reminder: ' + fmtNote(s.reminder) : ''}. Characters speak only from what they themselves saw or were told. End with <<<STATUS>>> and <<<CHOICES>>>.)`;
   const turns = [{ role: 'user', content: '(The story so far.)' }];
-  const tailN = new Set(history.filter((m) => m.role === 'narrator').slice(-2));   // its own last blocks, as a reminder of the format
+  /* every past reply keeps its STATUS block, always: Google only reuses (and discounts) finished turns that are sent back exactly as before,
+     so nothing that depends on how recent a reply is may change its text here (tested Dec 24 2026) */
   for (const m of history) {
     const role = m.role === 'player' ? 'user' : 'assistant';
     let text = m.role === 'narrator' ? toOOC(narrProse(m.text, false)) : String(m.text || '');
-    if (m.role === 'narrator' && tailN.has(m) && m.st) {
+    if (m.role === 'narrator' && m.st) {
       const st = {}; for (const k of STATUS_KEEP) if (m.st[k] !== undefined) st[k] = m.st[k];
       const d = m.d || {};   // the changes it recorded, in the shape it writes them
       if (d.rel) st.rel = d.rel.map((r) => ({ id: r.id, delta: r.delta, blurb: r.blurb, why: r.why }));
