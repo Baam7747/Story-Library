@@ -111,6 +111,7 @@ const PLATFORM = (() => {
     if (n >= 2.5) { if (want === 'default') return { thinkingBudget: -1 }; if ((want === 'off' || want === 'minimal') && !/pro/.test(model)) return { thinkingBudget: 0 }; return { thinkingBudget: /pro/.test(model) ? 128 : 1024 }; }
     return null;
   }
+  let noCacheCtl = false;   // set if Google ever refuses the cacheControl field
   function body(input, opts, json) {
     const turns = typeof input === 'string' ? [{ role: 'user', content: input }] : input;
     const contents = [];
@@ -128,6 +129,8 @@ const PLATFORM = (() => {
     if (json) gen.responseMimeType = 'application/json';
     const b = { contents, generationConfig: gen, safetySettings: SAFETY_CATS.map((category) => ({ category, threshold: cfg.safety || 'BLOCK_ONLY_HIGH' })) };
     if (opts && opts.system) b.systemInstruction = { parts: [{ text: opts.system }] };
+    /* one-off background requests never reuse their text, so they skip Google's cache writes (Gemini 4: 25% extra from Jan 12, 2027). Discounted reads still work. */
+    if (json && !noCacheCtl && /gemini-4|helium|hydrogen|neon|carbon|argon/.test(opts._model || '')) b.cacheControl = { mode: 'OFF' };
     return b;
   }
   async function httpError(r) {
@@ -225,6 +228,7 @@ const PLATFORM = (() => {
     } catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
     if (!r.ok) {
       const e = await httpError(r);
+      if (!noCacheCtl && r.status === 400 && /cache_?control/i.test(e.message || '')) { noCacheCtl = true; return sample.json(input, opts); }
       if (!opts.thinkFallback && /thinking/i.test(e.message || '')) { rememberNoMinimal(model); return sample.json(input, { ...opts, thinkFallback: true }); }
       if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample.json(input, { ...opts, noThinking: true });
       throw e;
