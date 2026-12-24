@@ -245,7 +245,7 @@ async function askOOC(text, shown) {
   const recentAsides = P.msgs.slice(-12, -2).filter((m) => m.role === 'ooc' || m.role === 'ooc-reply').map((m) => (m.role === 'ooc' ? 'Player: ' : 'You: ') + m.text).join('\n');
   const turns = assemble(false, '', (recentAsides ? 'Earlier out-of-character notes:\n' + recentAsides + '\n\n' : '') + 'The player asks or says, outside the story:\n' + text).turns;
   try {
-    const res = await sample(turns, { ...modelOpts(P.p.settings.model), cache: false, signal: P.ctl.signal, onText: ({ text: t }) => { rm.text = t; paintStream(t); } });
+    const res = await sample(turns, { ...modelOpts(P.p.settings.model), cache: false, job: 'ooc', signal: P.ctl.signal, onText: ({ text: t }) => { rm.text = t; paintStream(t); } });
     rm.text = res.text.replace(/<<<[\s\S]*$/, '').trim(); delete rm.partial;
   } catch (e) {
     rm.text = (e?.text || rm.text || '').trim();

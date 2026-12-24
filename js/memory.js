@@ -82,8 +82,8 @@ const pOf = (p) => (P.p && P.p.id === p.id ? P.p : p);   // the live object, in 
 async function jobJson(p, job, prompt) {
   const sample = await getSample();
   if (!sample) throw { code: 'not_granted' };
-  if (typeof sample.json === 'function') return sample.json(prompt, { ...modelOpts(p.settings.jobs?.[job] || JOB_MODELS[job]), cache: false });
-  const r = await sample(prompt, { ...modelOpts(p.settings.jobs?.[job] || JOB_MODELS[job]), cache: false });
+  if (typeof sample.json === 'function') return sample.json(prompt, { ...modelOpts(p.settings.jobs?.[job] || JOB_MODELS[job]), cache: false, job });
+  const r = await sample(prompt, { ...modelOpts(p.settings.jobs?.[job] || JOB_MODELS[job]), cache: false, job });
   return safeJson(r.text) || safeJson(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1));
 }
 function storyLine(p) { const me = P.story.personas.find((x) => x.id === p.personaId) || P.story.personas[0]; return `an interactive story called "${P.story.title}"${me ? `. The player character is ${me.name}` : ''}`; }

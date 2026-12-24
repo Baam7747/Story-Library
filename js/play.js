@@ -656,7 +656,7 @@ ${String(nm.text || '').slice(0, 9000)}
 Return one JSON object with the scene's end state: ${STATUS_KEEP.map((k) => '"' + k + '"').join(', ')} in the same shapes as the current state (advance the time realistically; update location, event, schedule and who is present).
 ${changeFormat()}
 Only record changes the scene actually shows. HP and Mana: spells, skills and exertion spend Mana, wounds cost HP, sized to the effort; small everyday actions cost nothing. Return JSON only.`;
-  const out = await sample.json([{ role: 'user', content: q }], { model: 'job' });
+  const out = await sample.json([{ role: 'user', content: q }], { model: 'job', job: 'stats' });
   if (!out || typeof out !== 'object' || Array.isArray(out) || !P.msgs.includes(nm) || P.msgs[P.msgs.length - 1] !== nm) return;
   applyStatus(nm, out, idx); nm.st = clone(P.p.status); delete nm.noStatus;
   try { await PlayStore.saveBlockOf(idx); await PlayStore.saveMeta(); } catch (_) {}
@@ -667,7 +667,7 @@ async function fillChoices(nm) {
   const me = persona(), name = me?.name || 'the player';
   const recent = P.msgs.slice(-3).map((m) => `${m.role === 'player' ? name + ' (player)' : 'Narrator'}: ${String(narrProse(m.text || '', false)).slice(-2500)}`).join('\n\n');
   const sample = await getSample(); if (!sample || !sample.json) return;
-  const out = await sample.json([{ role: 'user', content: `Story so far (latest turns):\n${recent}\n\nWrite three replies ${name}'s player could send next. Each is first person, starting with "I", a short action of one clause (under about 12 words), then " || " and one or two sentences of what ${name} says, no quote marks. Make them clearly different: (1) composed or practical, (2) warm or personal, (3) bold or teasing. Never speak for other characters.\nReturn JSON: {"choices":["I ... || ...","I ... || ...","I ... || ..."]}` }], { model: 'job' });
+  const out = await sample.json([{ role: 'user', content: `Story so far (latest turns):\n${recent}\n\nWrite three replies ${name}'s player could send next. Each is first person, starting with "I", a short action of one clause (under about 12 words), then " || " and one or two sentences of what ${name} says, no quote marks. Make them clearly different: (1) composed or practical, (2) warm or personal, (3) bold or teasing. Never speak for other characters.\nReturn JSON: {"choices":["I ... || ...","I ... || ...","I ... || ..."]}` }], { job: 'choices', model: 'job' });
   const ch = (out && Array.isArray(out.choices) ? out.choices : []).map((c) => String(c).trim()).filter(Boolean).slice(0, 3);
   if (!ch.length || P.msgs[P.msgs.length - 1] !== nm) return;
   nm.choices = ch; P.p.choices = ch;

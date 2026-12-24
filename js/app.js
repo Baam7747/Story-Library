@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.63';
+const APP_VERSION = '1.10.64';
 const view = () => $('#view');
 let route = 'library';
 
@@ -238,6 +238,7 @@ function modelSet() {
   <div class="card">
     ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(u.model)}${u.usage ? ' · ' + (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + ((u.usage.candidatesTokenCount || 0) + (u.usage.thoughtsTokenCount || 0)).toLocaleString() + ' out tokens' : ''}${u.usd != null ? ' · about $' + u.usd.toFixed(3) : ''}</p>` : ''}
     <p class="faint" id="gSpend" style="font-size:13px;margin:4px 0 0"></p>
+    <button class="btn ghost block" id="gLog" style="margin:10px 0 6px">${ICON.pulse} Cost log</button>
     <p class="faint" style="font-size:13px;margin:4px 0 0">Each playthrough's ☰ menu shows its own cost per reply.</p>
   </div>
   ${has ? `<details class="diag"><summary class="sec-h" style="margin-top:26px">${ICON.key} Google Gemini key <span class="pill g">Saved</span></summary><div class="card">${key}</div></details>` : ''}`;
@@ -264,6 +265,7 @@ function bindGemini() {
   };
   if ($('#gTest')) $('#gTest').onclick = test;
   if ($('#gForget')) $('#gForget').onclick = async () => { if (await dialog({ title: 'Remove key?', body: 'The narrator stops working until you add a key again. Your stories are not touched.', ok: 'Remove', danger: true })) { await PLATFORM.saveCfg({ key: '', models: [] }); setModels([]); renderSettings(); } };
+  if ($('#gLog')) $('#gLog').onclick = () => Usage.open();
   $('#gNarr').onchange = (e) => PLATFORM.saveCfg({ narrator: e.target.value });
   $('#gJobs').onchange = (e) => PLATFORM.saveCfg({ jobs: e.target.value });
   $('#gSafe').onchange = (e) => PLATFORM.saveCfg({ safety: e.target.value });

@@ -158,12 +158,12 @@ const PLATFORM = (() => {
   async function sample(input, opts = {}) {
     if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     const model = pickModel(opts);
-    let r;
+    let r, sent;
     try {
       r = await fetch(`${API}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
         method: 'POST', signal: opts.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify(body(input, { ...opts, _model: model }, false))
+        body: JSON.stringify(sent = body(input, { ...opts, _model: model }, false))
       });
     } catch (e) {
       if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped', { text: '' });
@@ -203,6 +203,7 @@ const PLATFORM = (() => {
     finish(reason, feedback, text);
     if (!text.trim()) throw err('empty_completion', 'Gemini returned nothing.');
     lastUsage = { model, usage, at: Date.now(), usd: track(model, usage) };
+    if (typeof Usage !== 'undefined') Usage.add(opts.job || 'reply', model, costOf(model, usage), sent);
     return { text, truncated: reason === 'MAX_TOKENS', stop_reason: reason, model, usage };
   }
   /* JSON from a model: strips code fences and stray text around an object or array */
@@ -235,6 +236,7 @@ const PLATFORM = (() => {
     }
     const j = await r.json();
     bgUsd += track(model, j.usageMetadata) || 0;
+    if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, j.usageMetadata));
     const c = j.candidates && j.candidates[0];
     const text = partsText(c);
     const reason = c && c.finishReason;
