@@ -511,6 +511,9 @@ body.playing main#view{padding-top:14px}
 .rlv{font-size:12.5px;font-weight:800;color:var(--t);white-space:nowrap}.rbl{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rrow.slim[open] .rbl{white-space:normal}
 .rbar.tone{display:block;height:4px}.rbar.tone i,body.playing .rbar.tone i{background:var(--t)}.rmore{padding:4px 14px 14px;display:grid;gap:8px}
 .whoimg{display:block;width:100%;border-radius:14px;aspect-ratio:1216/832;object-fit:cover}
+html.tall{min-height:100vh;min-height:100lvh}
+html.tall:has(body.playing),html.tall body.playing{height:100vh;height:100lvh}
+html.stuck body.playing main#view>.composer{padding-bottom:6px}
 </style>
 <div id="app">
   <header class="topbar" id="topbar">
@@ -544,17 +547,25 @@ body.playing main#view{padding-top:14px}
 <script src="js/wikiui.js"></script>
 <script src="js/app.js"></script>
 <script>
-/* iOS Home Screen apps sometimes get a viewport shorter than the screen by the status-bar height, leaving a
-   strip under bottom-pinned bars that only the page background can paint. Detect it (see html.short). */
+/* iOS 26-27 bug (WebKit 301994, 313800): a Home Screen app gets a window one status bar too short, which leaves an empty
+   strip at the bottom. A page that asks for the full screen height can make iOS grow the window. Ask at launch, check that
+   it really grew, and otherwise go back so nothing ends up below the edge (html.stuck only trims the doubled padding). */
 (function () {
-  const fix = () => {
+  const el = document.documentElement, L = el.classList; let t = 0;
+  const gap = () => {
     const sa = !!(navigator.standalone || matchMedia('(display-mode: standalone)').matches);
-    const gap = sa && innerHeight > innerWidth ? Math.round(screen.height - innerHeight) : 0;
-    const on = gap > 10 && gap < 140;
-    document.documentElement.style.setProperty('--vgap', on ? gap + 'px' : '0px');
-    // (html.short styling is available but off: the plain layout looked better on the phone)
+    const g = sa && innerHeight > innerWidth ? Math.round(screen.height - innerHeight) : 0;
+    return g > 10 && g < 140 ? g : 0;
   };
-  fix(); addEventListener('resize', fix); addEventListener('orientationchange', () => setTimeout(fix, 300));
+  window.tallState = 'not needed';
+  const settle = () => { if (gap()) { L.remove('tall'); L.add('stuck'); window.tallState = 'iOS kept the short window (' + gap() + ')'; } else if (L.contains('tall')) window.tallState = 'window grew to full height'; };
+  const check = () => {
+    el.style.setProperty('--vgap', gap() + 'px');
+    if (!gap()) { L.remove('stuck'); return settle(); }
+    if (L.contains('stuck')) return;
+    L.add('tall'); clearTimeout(t); t = setTimeout(settle, 1500);
+  };
+  check(); addEventListener('resize', check); addEventListener('orientationchange', () => setTimeout(check, 300));
 })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const hadController = !!navigator.serviceWorker.controller;

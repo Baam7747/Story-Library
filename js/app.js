@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.62';
+const APP_VERSION = '1.10.63';
 const view = () => $('#view');
 let route = 'library';
 
@@ -153,7 +153,7 @@ function screenInfo() {
     `visualViewport: ${vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' offsetTop ' + Math.round(vv.offsetTop) : 'n/a'}`,
     `doc clientHeight: ${document.documentElement.clientHeight}  body: ${document.body.clientHeight}`,
     `safe area top ${top} bottom ${bot}`,
-    `nav: ${nav ? `top ${Math.round(nav.top)} bottom ${Math.round(nav.bottom)} height ${Math.round(nav.height)}` : 'none'}`, `bar shift: ${getComputedStyle(document.documentElement).getPropertyValue('--vgap').trim() || '0px'}`].join('\n');
+    `nav: ${nav ? `top ${Math.round(nav.top)} bottom ${Math.round(nav.bottom)} height ${Math.round(nav.height)}` : 'none'}`, `full height: ${window.tallState || 'n/a'}`, `bar shift: ${getComputedStyle(document.documentElement).getPropertyValue('--vgap').trim() || '0px'}`].join('\n');
 }
 const SET_TABS = [['story', 'Story'], ['models', 'Models'], ['saves', 'Saves'], ['adv', 'Advanced']];
 let setTab = 'story';
