@@ -20,7 +20,7 @@ const wkParas = (t) => String(t || '').split(/\n{2,}/).map((x) => x.trim()).filt
 const wkBullets = (arr) => `<ul class="wkl">${arr.map((x) => `<li>${inlineFmt(x)}</li>`).join('')}</ul>`;
 
 async function renderWiki() {
-  if (!P.p) { route = 'continue'; return render(); }
+  if (!P.p) { route = 'library'; return render(); }
   document.body.classList.remove('playing');
   const title = WK.view === 'char' ? (P.story.cast.find((c) => c.id === WK.id)?.name || 'Wiki') : `${P.story.title} Wiki`;
   topbar(title, wkBack);

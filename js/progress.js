@@ -188,6 +188,13 @@ function undoChanges(d) {
     }
   }
 }
+/* "INT +4"; for a pool like mana, its size ("Max mana +40") and what was used ("Mana spent 110") read differently */
+function statChange(s) {
+  const def = P.story.statDefs.find((x) => x.id === s.stat), nm = def?.name || s.stat, n = Math.abs(s.delta);
+  if (def?.pool && s.field === 'cur') return `${nm} ${s.delta > 0 ? 'restored' : /^(hp|health|life|vitality)|hit points/i.test(nm) ? 'lost' : 'spent'} ${n}`;
+  if (def?.pool) return `Max ${/^[A-Z]+$/.test(nm) ? nm : nm.toLowerCase()} ${s.delta > 0 ? '+' : '−'}${n}`;
+  return `${nm} ${s.delta > 0 ? '+' : '−'}${n}`;
+}
 /* small pills under a narrator message showing what changed */
 function changePills(d) {
   if (!d) return '';
@@ -195,7 +202,7 @@ function changePills(d) {
   const sgn = (n) => (n > 0 ? '+' : '') + n;
   const pills = [
     ...arr(d.rel).map((r) => `<span class="pill ${r.delta < 0 ? 'b' : ''}" title="${esc(r.why || '')}">♥ ${esc(name(r.id))} ${r.delta ? sgn(r.delta) : ''}${r.why ? ` · ${esc(r.why)}` : ''}</span>`),
-    ...arr(d.stats).map((s) => `<span class="pill v" title="${esc(s.why || '')}">▲ ${esc(name(s.who))} ${esc(P.story.statDefs.find((x) => x.id === s.stat)?.name || s.stat)} ${sgn(s.delta)}</span>`),
+    ...arr(d.stats).map((s) => `<span class="pill v" title="${esc(s.why || '')}">${s.delta < 0 ? '▼' : '▲'} ${esc(name(s.who))}: ${esc(statChange(s))}</span>`),
     ...arr(d.skills).map((k) => `<span class="pill s">✦ ${k.op === 'remove' ? 'Lost' : k.prev ? 'Improved' : 'New skill'}: ${esc(k.name)}</span>`),
     ...arr(d.items).map((k) => `<span class="pill g">◆ ${k.op === 'remove' ? 'Lost' : 'Got'}: ${esc(k.name)}</span>`),
     ...arr(d.custom).map((k) => `<span class="pill s">✎ ${esc(k.title)}: ${esc(k.text.length > 60 ? k.text.slice(0, 58) + '…' : k.text)}</span>`),

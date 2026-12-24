@@ -151,7 +151,7 @@ async function openPlayInner(id) {
   const blocks = await Promise.all(Array.from({ length: last - first + 1 }, (_, k) => PlayStore.block(id, first + k)));
   Object.assign(P, { p, story, msgs: blocks.flat(), base: first * BLOCK, shown: SHOW_STEP, busy: false, ctl: null, cmap: castMap(story), usage: null });
   P.recallPick = {};
-  route = 'play'; setNav('continue'); render();
+  route = 'play'; setNav('library'); render();
   try { const { spot } = splitCast(''); Promise.all(spot.map((c) => bankOf(p, c.id))).catch(() => null); } catch (_) {}
   ensureIndex(p).catch((e) => Diag.error('index.backfill', e));
 }
@@ -530,13 +530,13 @@ function modelOpts(id) {
 }
 function sampleMsg(e) {
   const c = e && e.code;
-  if (c === 'no_key' || c === 'not_granted') return 'Add your Gemini API key in Settings → Gemini first.';
-  if (c === 'bad_key') return 'Gemini rejected your API key. Check it in Settings → Gemini.';
-  if (c === 'bad_model') return "That Gemini model isn't available to your key. Pick another in Settings → Gemini.";
+  if (c === 'no_key' || c === 'not_granted') return 'Add your Gemini API key in Settings → Models first.';
+  if (c === 'bad_key') return 'Gemini rejected your API key. Check it in Settings → Models.';
+  if (c === 'bad_model') return "That Gemini model isn't available to your key. Pick another in Settings → Models.";
   if (c === 'offline') return "Couldn't reach Gemini. Check your internet connection, then tap Retry.";
   if (c === 'rate_limited') return e.reason === 'usage_limit' ? "You've hit your Gemini quota. Wait, or add billing in Google AI Studio." : 'Too many requests at once. Wait a moment, then tap Retry.';
   if (c === 'prompt_too_large') return 'The story context is too big for one request. Open the context viewer to see what is largest.';
-  if (c === 'refused') return "Gemini's safety filter stopped that reply. Try rephrasing, or lower the filter in Settings → Gemini.";
+  if (c === 'refused') return "Gemini's safety filter stopped that reply. Try rephrasing, or lower the filter in Settings → Models.";
   if (c === 'empty_completion') return 'The narrator returned nothing. Tap Retry.';
   if (c === 'bad_json') return (e.message || 'The background model returned something unreadable.') + ' Tap Retry.';
   if (c === 'upstream_error') return "The narrator's connection dropped. Tap Retry." + (e.message && !/dropped/.test(e.message) ? ' (' + String(e.message).slice(0, 120) + ')' : '');
@@ -560,7 +560,7 @@ async function sendTurn(text) {
 async function narrate(cont = false, extra = '') {
   P.busy = true; P.t0 = Date.now();
   const sample = await getSample();
-  if (!sample) { P.busy = false; P.dir = ''; P.dirLabel = ''; toast('Add your Gemini API key in Settings → Gemini first.', 7000); renderFeed(true); return; }
+  if (!sample) { P.busy = false; P.dir = ''; P.dirLabel = ''; toast('Add your Gemini API key in Settings → Models first.', 7000); renderFeed(true); return; }
   const model = P.p.settings.model;
   const pr = assemble(cont, extra);
   saveContext(pr, model);
@@ -760,7 +760,7 @@ function renderPlay() {
 function leavePlay() {
   if (P.busy) { toast('Wait for the reply to finish, or tap Stop.'); return; }
   document.body.classList.remove('playing');
-  P.p = null; go('continue');
+  P.p = null; go('library');
 }
 /* ---------- OOC-style top stats bar ---------- */
 const BAR_COLORS = ['#f87171', '#a78bfa', '#fb923c', '#4ade80', '#60a5fa', '#f472b6', '#facc15', '#2dd4bf'];
@@ -976,7 +976,8 @@ function onFeedClick(e) {
 function modelShort() {
   const id = typeof PLATFORM !== 'undefined' ? PLATFORM.modelFor(P.p?.settings?.model || '') : '';
   const m = ((typeof PLATFORM !== 'undefined' && PLATFORM.cfg().models) || []).find((x) => x.id === id);
-  return String(m?.label || id || 'Narrator').replace(/^Gemini\s+(\d+(\.\d+)?\s+)?/i, '') || 'Narrator';
+  const nm = String(m?.label || id || '').replace(/^gemini[\s-]+/i, '').replace(/-/g, ' ').replace(/^\d+(\.\d+)?\s+(?!flash|pro)/i, '').trim();   // "gemini-4-helium" -> "Helium", "Gemini 3.6 Flash" -> "3.6 Flash"
+  return nm.replace(/\b[a-z]/g, (c) => c.toUpperCase()) || 'Narrator';
 }
 /* one line in the menu: is the latest turn in the cloud yet? */
 function cloudLine() {
@@ -1033,7 +1034,7 @@ async function playMenu() {
       if (P.busy) return toast('Wait for the reply to finish.');
       if (!(await confirmDlg('Delete this playthrough?', `"${P.p.name}" and all its messages will be deleted. This can't be undone.`, 'Delete', true))) return;
       const id = P.p.id; document.body.classList.remove('playing'); P.p = null;
-      await withLoading('Deleting the playthrough…', () => Lib.deletePlay(id)); toast('Playthrough deleted'); go('continue');
+      await withLoading('Deleting the playthrough…', () => Lib.deletePlay(id)); toast('Playthrough deleted'); go('library');
     }
   };
 }

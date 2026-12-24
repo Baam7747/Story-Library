@@ -69,7 +69,7 @@ const Bundles = (() => {
     if (running) return null;
     const todo = await pending(); if (!todo.length) return { count: 0 };
     const pass = PLATFORM.cfg().passphrase;
-    if (!pass) { if (!quiet) toast('Add your passphrase in Settings → From Claude first.'); return { count: todo.length, needPass: true }; }
+    if (!pass) { if (!quiet) toast('Add your passphrase in Settings → Saves first.'); return { count: todo.length, needPass: true }; }
     running = true;
     const lm = loadingModal('Adding what Claude sent…'); const lines = [];
     try {

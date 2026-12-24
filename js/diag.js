@@ -38,7 +38,7 @@ const Diag = (() => {
     const msg = String((e && (e.message || e.code)) || e || '');
     toast(/network|fetch|failed to|timeout|offline|unavailable/i.test(msg) || !navigator.onLine
       ? "Couldn't save to this device's storage, so the last change may not be saved. Free some space on the phone and try again."
-      : 'Something went wrong. Your story is safe; details are in Settings → Error log.', 6000);
+      : 'Something went wrong. Your story is safe; details are in Settings → Advanced.', 6000);
   }
   window.addEventListener('error', (e) => { error('window', e.error || e.message); tell(e.error || e.message); });
   window.addEventListener('unhandledrejection', (e) => { error('promise', e.reason); tell(e.reason); });

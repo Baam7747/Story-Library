@@ -1,24 +1,23 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.60';
+const APP_VERSION = '1.10.61';
 const view = () => $('#view');
 let route = 'library';
 
 
 
 function setNav(r) { $$('#nav button').forEach((b) => { if (b.dataset.go === r) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); }
-async function go(r) { document.body.classList.remove('playing'); if (Ed.timer || Ed.memTimer) await leaveEditor(); if (['library', 'continue', 'settings'].includes(r)) { Ed.story = null; Ed.mem = null; topbar(); } route = r; setNav(['story', 'edit', 'char'].includes(r) ? 'library' : r); render(); window.scrollTo(0, 0); }
+async function go(r) { if (r === 'continue') r = 'library'; document.body.classList.remove('playing'); if (Ed.timer || Ed.memTimer) await leaveEditor(); if (['library', 'settings'].includes(r)) { Ed.story = null; Ed.mem = null; topbar(); } route = r; setNav(['story', 'edit', 'char'].includes(r) ? 'library' : r); render(); window.scrollTo(0, 0); }
 function goTo(r) { route = r; setNav('library'); render(); window.scrollTo(0, 0); }
 
 function render() {
   view().onclick = null;
   if (route === 'library') return renderLibrary();
-  if (route === 'continue') return renderContinue();
   if (route === 'settings') return renderSettings();
   if (route === 'story') return renderStoryDetail();
   if (route === 'edit') return renderEditor();
   if (route === 'char') return renderChar();
-  if (route === 'play') return P.p ? renderPlay() : renderContinue();
+  if (route === 'play') return P.p ? renderPlay() : renderLibrary();
   if (route === 'wiki') return renderWiki();
 }
 
@@ -27,7 +26,7 @@ function storageBanner() {
   return `<div class="banner">Saving is off: this browser blocked on-device storage. Open the app from Safari or the Home Screen icon, not a private tab.</div>`;
 }
 
-/* ---------- library ---------- */
+/* ---------- home: playthroughs first, then the stories ---------- */
 /* the newest playthrough, one tap away */
 function continueCard(plays, stories) {
   const p = [...plays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0]; if (!p) return '';
@@ -37,6 +36,7 @@ function continueCard(plays, stories) {
 }
 function renderLibrary() {
   const { stories, plays } = Lib.index;
+  const top = continueCard(plays, stories), rest = [...plays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(top ? 1 : 0);
   const cards = stories.map((s) => `
     <article class="scard" data-open="${esc(s.id)}" tabindex="0" role="button" aria-label="Open ${esc(s.title)}">
       <div class="scover" style="${s.cover ? `background-image:url('${esc(imgUrl(s.cover))}')` : ''}"></div>
@@ -50,14 +50,15 @@ function renderLibrary() {
     .hero>*{position:relative} .hero .pill{align-self:flex-start} .hero h1{font-size:clamp(32px,7vw,48px);max-width:14ch;text-shadow:0 2px 18px rgba(12,10,26,.6)}
     .hero p{margin:0;max-width:36ch;color:#e6dcff}
     .hero svg.sky{z-index:0;position:absolute!important;inset:0;width:100%;height:100%;pointer-events:none}
-    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:14px;margin-top:14px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(160px,100%),1fr));gap:12px;margin-top:14px}
     .scard{background:var(--card);border-radius:var(--r);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
     .scover{aspect-ratio:16/10;background:linear-gradient(150deg,#3b2470,#1a1236) center/cover}
-    .sbody{padding:14px 16px 16px;display:grid;gap:6px} .sbody h3{font-size:19px} .sbody p{margin:0;font-size:14px}
+    .sbody{padding:12px 14px 14px;display:grid;gap:6px} .sbody h3{font-size:16px;line-height:1.25} .sbody p{margin:0;font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .sbody .pill.v{display:none} @media (min-width:700px){.sbody .pill.v{display:inline-flex}}
     .empty{margin-top:14px;text-align:center;padding:30px 18px}
   </style>
   ${storageBanner()}
-  ${continueCard(plays, stories) || `<section class="hero">
+  ${top || `<section class="hero">
     <svg class="sky" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <circle cx="318" cy="70" r="34" fill="#ffe6f6" opacity=".92"/><circle cx="334" cy="60" r="32" fill="#2a1d55"/>
       ${Array.from({ length: 26 }, (_, i) => `<circle cx="${(i * 97) % 400}" cy="${(i * 53) % 190}" r="${(i % 3) * .6 + .6}" fill="#fff" opacity="${.35 + (i % 4) * .15}"/>`).join('')}
@@ -67,6 +68,7 @@ function renderLibrary() {
     <h1>Step into your stories</h1>
     <p>Every world you play lives here, with its cast, memories and runs, and loads only when you open it.</p>
   </section>`}
+  ${rest.length ? `<div class="sec-h" style="margin-top:22px">${ICON.chat} Other playthroughs</div><div class="list">${rest.map((p) => playRow(p, stories.find((s) => s.id === p.storyId))).join('')}</div>` : ''}
   <div class="row" style="margin-top:22px"><div class="sec-h grow" style="margin:0">${ICON.book} Your stories</div><button class="btn primary" id="newStory">${ICON.plus} New story</button></div>
   <div id="inbox"></div><div id="qLib"></div>
   ${stories.length ? `<div class="grid">${cards}</div>` : `
@@ -77,6 +79,7 @@ function renderLibrary() {
   renderInbox();
   paintQueue(); $('#qLib').onclick = onQueueClick;
   $('#contBtn')?.addEventListener('click', () => openPlay([...Lib.index.plays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].id));
+  view().onclick = (e) => { const r = e.target.closest('[data-play]'); if (r) openPlay(r.dataset.play); };
   $('#newStory').onclick = async () => { const s = await Lib.createStory(); Ed.story = s; Ed.tab = 'profile'; goTo('edit'); };
   $$('[data-open]').forEach((el) => { const open = () => openStory(el.dataset.open); el.onclick = open; el.onkeydown = (e) => { if (e.key === 'Enter') open(); }; });
 }
@@ -134,14 +137,6 @@ async function importStoryFile(f) {
 }
 
 /* ---------- playing ---------- */
-function renderContinue() {
-  const { plays, stories } = Lib.index;
-  view().innerHTML = `${storageBanner()}
-  <div class="sec-h">${ICON.chat} Continue playing</div>
-  ${plays.length ? `<div class="list">${plays.map((p) => playRow(p, stories.find((s) => s.id === p.storyId))).join('')}</div>`
-    : `<div class="card"><p class="muted" style="margin:0">Nothing in progress yet. Open a story and tap Start on one of its openings.</p></div>`}`;
-  view().onclick = (e) => { const r = e.target.closest('[data-play]'); if (r) openPlay(r.dataset.play); };
-}
 function playRow(p, s) {
   return `<button class="prow" data-play="${esc(p.id)}">${avatar(s?.cover || '', s?.title || '?', 52)}
     <div class="grow"><b>${esc(p.name)}</b><div class="muted">${esc(s?.title || 'Missing story')} · ${p.msgCount} messages${p.where ? ' · ' + esc(p.where) : ''}</div><div class="faint">${esc(fmtDate(p.updatedAt))}</div></div>${ICON.play}</button>`;
@@ -160,14 +155,19 @@ function screenInfo() {
     `safe area top ${top} bottom ${bot}`,
     `nav: ${nav ? `top ${Math.round(nav.top)} bottom ${Math.round(nav.bottom)} height ${Math.round(nav.height)}` : 'none'}`, `bar shift: ${getComputedStyle(document.documentElement).getPropertyValue('--vgap').trim() || '0px'}`].join('\n');
 }
+const SET_TABS = [['story', 'Story'], ['models', 'Models'], ['saves', 'Saves'], ['adv', 'Advanced']];
+let setTab = 'story';
 async function renderSettings() {
   const boot = await Store.get('diag-boot').catch(() => null);
   const st = await Store.get('selftest').catch(() => null);
+  const c = PLATFORM.cfg(), tab = c.key ? setTab : 'models';
   view().innerHTML = `${storageBanner()}
-  ${geminiCard()}
-  ${backupCard()}
-  ${claudeCard()}
-  <div class="sec-h" style="margin-top:26px">${ICON.db} Storage</div>
+  <div class="tabs settabs" style="margin-bottom:22px" role="tablist" aria-label="Settings">${SET_TABS.map(([k, l]) => `<button class="tab" role="tab" data-st="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
+  <section data-set="story">${storySet()}</section>
+  <section data-set="models">${modelSet()}</section>
+  <section data-set="saves">${backupCard()}${claudeCard()}</section>
+  <section data-set="adv">
+  <div class="sec-h">${ICON.db} Storage</div>
   <div class="card glow">
     <div class="stat-trio">
       <div><b>${Lib.index.stories.length}</b><span>Stories</span></div>
@@ -197,7 +197,10 @@ async function renderSettings() {
 
   <div class="sec-h" style="margin-top:26px">${ICON.pulse} Error log</div>
   <div class="card">${Diag.errors.length ? `<div class="log">${esc(Diag.errors.map((e) => `${e.at}  [${e.where}] ${e.msg}`).join('\n'))}</div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>
-  </details>`;
+  </details></section>`;
+  const showTab = (k) => { $$('[data-set]').forEach((x) => { x.hidden = x.dataset.set !== k; }); $$('[data-st]').forEach((b) => b.setAttribute('aria-selected', b.dataset.st === k)); };
+  showTab(tab);
+  $$('[data-st]').forEach((b) => { b.onclick = () => { setTab = b.dataset.st; showTab(setTab); window.scrollTo(0, 0); }; });
   $('#runTest')?.addEventListener('click', runSelfTest);
   bindGemini(); bindClaude(); bindBackup(); bindCloud();
 }
@@ -208,23 +211,36 @@ function modelSelect(id, cur, list, blank) {
   const opts = list.length ? list : (cur ? [{ id: cur, label: cur }] : []);
   return `<select id="${id}">${blank ? `<option value="">${esc(blank)}</option>` : ''}${opts.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>`;
 }
-function geminiCard() {
-  const c = PLATFORM.cfg(), has = !!c.key, u = PLATFORM.lastUsage();
-  return `<div class="sec-h">${ICON.spark} Gemini</div>
+function storySet() {
+  const c = PLATFORM.cfg();
+  return `<div class="sec-h">${ICON.book} Writing</div>
   <div class="card glow">
+    <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">How readily Gemini blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
+    <label class="field"><span>Narrator thinking</span><select id="gThink">${[['minimal', 'Off (like OOC: fastest, cheapest)'], ['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'minimal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Gemini thinks before it writes; thinking is billed like output. Background jobs use as little as the model allows.</span></label>
+    <p class="faint" style="font-size:14px;margin-bottom:0">Reply length, memory and background jobs are set per playthrough: open one, then ☰ → Settings.</p>
+  </div>`;
+}
+function modelSet() {
+  const c = PLATFORM.cfg(), has = !!c.key, u = PLATFORM.lastUsage();
+  const key = `
     <p class="muted" style="margin-top:0">The narrator runs on Google Gemini with your own API key. Get one at aistudio.google.com → Get API key. It stays on this device and, if you use cloud save, in your private save.</p>
     <label class="field"><span>API key</span><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved · ' + esc('••••' + c.key.slice(-4)) : 'Paste your key'}"></label>
     <div class="keyrow"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test</button></div>
     <div class="keymeta"><span id="gOut" class="faint">${has ? (c.models.length ? c.models.length + ' models available' : 'Tap Test to load your models') : 'No key yet'}</span>${has ? '<button class="link" id="gForget">Remove key</button>' : ''}</div>
-    <div class="subh">Models</div>
-    <label class="field" style="margin-top:12px"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
+  `;
+  return `${has ? '' : `<div class="sec-h">${ICON.key} Google Gemini key</div><div class="card glow">${key}</div>`}
+  <div class="sec-h"${has ? '' : ' style="margin-top:26px"'}>${ICON.spark} Models</div>
+  <div class="card glow">
+    <label class="field"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
     <label class="field"><span>Background model</span>${modelSelect('gJobs', c.jobs, c.models, 'Same as the narrator')}<span class="hint">Summaries, wiki, keywords and memory. A cheaper model is fine here.</span></label>
-    <div class="subh">Writing</div>
-    <label class="field" style="margin-top:12px"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">How readily Gemini blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
-    <label class="field"><span>Narrator thinking</span><select id="gThink">${[['minimal', 'Off (like OOC: fastest, cheapest)'], ['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'minimal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Gemini thinks before it writes; thinking is billed like output. Background jobs use as little as the model allows.</span></label>
+  </div>
+  <div class="sec-h" style="margin-top:26px">${ICON.pulse} Cost</div>
+  <div class="card">
     ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(u.model)}${u.usage ? ' · ' + (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + ((u.usage.candidatesTokenCount || 0) + (u.usage.thoughtsTokenCount || 0)).toLocaleString() + ' out tokens' : ''}${u.usd != null ? ' · about $' + u.usd.toFixed(3) : ''}</p>` : ''}
     <p class="faint" id="gSpend" style="font-size:13px;margin:4px 0 0"></p>
-  </div>`;
+    <p class="faint" style="font-size:13px;margin:4px 0 0">Each playthrough's ☰ menu shows its own cost per reply.</p>
+  </div>
+  ${has ? `<details class="diag"><summary class="sec-h" style="margin-top:26px">${ICON.key} Google Gemini key <span class="pill g">Saved</span></summary><div class="card">${key}</div></details>` : ''}`;
 }
 function bindGemini() {
   const out = $('#gOut');
@@ -517,7 +533,7 @@ const Cloud = (() => {
     if (quiet || paused || !cur.on) return;
     try { await save(() => {}, { auto: true }); }
     catch (e) {
-      if (e.newer) { paused = true; toast('Another device saved newer progress. Autosave is paused: open Settings → Cloud save and tap Load.'); return; }
+      if (e.newer) { paused = true; toast('Another device saved newer progress. Autosave is paused: open Settings → Saves and tap Load.'); return; }
       Diag.error('autosave', e);
       if (++fails <= 3) { clearTimeout(timer); timer = setTimeout(runAuto, 20000 * fails); }   // a dropped connection: try again by itself
     }
@@ -680,7 +696,7 @@ async function importRecords(pack, out) {
   if (!(await dialog({ title: `Add ${st.map((x) => x.title).join(', ') || 'this story'}?`, body: `${c.playthroughs ?? pl.length} playthroughs, ${c.messages ?? '?'} messages and ${Object.keys(pack.blobs || {}).length} pictures.${clash ? ' A copy already on this device will be replaced.' : ''}`, ok: 'Add' }))) { out.textContent = ''; return; }
   try {
     const r = await addRecords(pack, (t) => { out.textContent = t; });
-    out.textContent = r.text; toast(r.good ? 'Story added' : 'Added, but some counts differ. See Settings → Backup.', 5000);
+    out.textContent = r.text; toast(r.good ? 'Story added' : 'Added, but some counts differ. See Settings → Saves.', 5000);
   } catch (e) { Diag.error('import.records', e); out.textContent = 'Could not add it: ' + (e.message || e); }
 }
 async function addRecords(pack, say) {
@@ -811,10 +827,10 @@ async function boot() {
   } catch (e) { Diag.error('boot', e); }
   clearTimeout(watchdog);
   render();
-  if (!ok) view().insertAdjacentHTML('afterbegin', `<div class="banner">The library didn't open cleanly. Details are in Settings → Error log.</div>`);
+  if (!ok) view().insertAdjacentHTML('afterbegin', `<div class="banner">The library didn't open cleanly. Details are in Settings → Advanced.</div>`);
   Diag.finish(ok);
   if (ok) setTimeout(() => Cloud.checkNewer().catch((e) => Diag.error('cloud check', e)), 1200);
   if (ok) setTimeout(() => Update.check().catch(() => {}), 4000);
-  if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → From Claude.`, 7000); }).catch((e) => Diag.error('bundles', e));
+  if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → Saves.`, 7000); }).catch((e) => Diag.error('bundles', e));
 }
 boot();
