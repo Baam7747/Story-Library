@@ -459,11 +459,14 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Location pictures', placesBlock()],
     ...wikiSections(p, recentText(input)),
     ['Current state', `${statusLine(p.status || {})}\nReply length: ${LENGTHS[p.settings.length] || LENGTHS.medium}\nLAST_IMAGES_SHOWN: ${lastImagesShown()}${storyPlaces().length ? '\nLAST_PLACE_SHOWN: ' + lastPlaceShown() : ''}`],
-    ['Locked canon (never contradict; narrator knowledge, characters don\'t automatically know it)', (p.canon || []).map((c) => '- ' + c.text).join('\n')],
+    ['Locked canon (never contradict; narrator knowledge, characters don\'t automatically know it)', (p.canon || []).filter((c) => !c.ooc).map((c) => '- ' + c.text).join('\n')],
+    /* kept out of the cached part, so adding one doesn't make the whole prompt full price again */
+    ['Notes from the player (said out of character; true and in force from now on, over the plot, guideline and direction where they differ; never quote them)', (p.canon || []).filter((c) => c.ooc).map((c) => '- ' + c.text).join('\n')],
     [`${me?.name || 'The player character'}'s goals (open; push one forward when the scene allows, never force or resolve one off-screen)`, goalsText(p)],
     ['Direction (narrator only, never shown)', s.direction],
     ['Standing rule from the player', p.settings.standingRule],
     ['Guidance from the player for this reply', p.settings.guidance],
+    ['The player asked, out of character, for this in the next scene (make it happen; never quote it)', nextWishes()],
     ['The player\'s command for this reply (follow it; never mention or quote it)', P.dir || ''],
     ['The player asked for this reply to be rewritten. What should be different', extra]
   ].filter(([, t]) => t && String(t).trim());
@@ -736,7 +739,7 @@ function renderPlay() {
     if (P.busy) { P.ctl?.abort(); return; }
     const t = say.value;
     const ooc = $('#oocBtn').getAttribute('aria-pressed') === 'true' || OOC_RX.test(t);
-    if (!t.trim()) { const l = P.msgs[P.msgs.length - 1]; if (!ooc && l && l.role === 'narrator' && !l.partial) { snapshot('continue'); return narrate(true); } return; }
+    if (!t.trim()) { const l = P.msgs[P.msgs.length - 1]; if (!ooc && l && (l.role === 'narrator' || l.role === 'ooc-reply') && !l.partial) { snapshot('continue'); return narrate(true); } return; }
     if (ooc) { say.value = ''; p.draft = ''; grow(); $('#oocBtn').setAttribute('aria-pressed', 'false'); say.placeholder = 'What do you do?'; return askOOC(t); }
     const cmd = await parseCommand(t);
     if (cmd) { say.value = ''; p.draft = ''; grow(); paintCmdList(); return runCommand(cmd.c, cmd.arg); }
@@ -894,7 +897,7 @@ function sendLook() {
   const send = $('#sendBtn'), say = $('#say'); if (!send || !say) return;
   const l = P.msgs[P.msgs.length - 1];
   const ooc = $('#oocBtn')?.getAttribute('aria-pressed') === 'true';
-  const cont = !P.busy && !ooc && !say.value.trim() && l && l.role === 'narrator' && !l.partial;
+  const cont = !P.busy && !ooc && !say.value.trim() && l && (l.role === 'narrator' || l.role === 'ooc-reply') && !l.partial;
   send.innerHTML = P.busy ? ICON.stop : cont ? ICON.cont : ICON.send;
   send.setAttribute('aria-label', P.busy ? 'Stop' : cont ? 'Continue the scene' : 'Send');
   send.title = send.getAttribute('aria-label');

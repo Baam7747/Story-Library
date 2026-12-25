@@ -170,7 +170,7 @@ async function lockCanon(abs) {
 function openCanon() {
   const list = P.p.canon = P.p.canon || [];
   const body = () => `${list.length ? `<div class="list">${list.map((c, i) => `<div class="item"><div class="pre small">${esc(c.text)}</div>
-      <div class="row end" style="margin-top:8px"><span class="faint small grow">${c.from != null ? 'From message ' + (c.from + 1) : 'Added by you'}</span>
+      <div class="row end" style="margin-top:8px"><span class="faint small grow">${c.ooc ? 'Your OOC note' : c.from != null ? 'From message ' + (c.from + 1) : 'Added by you'}</span>
       <button class="btn ghost sm" data-c="edit" data-i="${i}">Edit</button><button class="btn ghost sm" data-c="rm" data-i="${i}">Remove</button></div></div>`).join('')}</div>`
     : '<p class="muted">Nothing locked yet. Use "Lock as canon" on a message, or add a fact here.</p>'}
     <button class="btn ghost sm" data-c="add" style="margin-top:12px">${ICON.plus} Add a fact</button>`;
@@ -250,7 +250,7 @@ async function askOOC(text, shown) {
     rm.text = say.replace(/<<<[\s\S]*$/, '').trim(); delete rm.partial;
     if (rest) {
       const x = safeJson(rest.split('<<<')[0]), d = x && !Array.isArray(x) ? applySets(x, idx) : null;
-      if (d) rm.d = d; else toast('No numbers were changed.', 5000);
+      if (d) rm.d = d; else toast('Nothing was changed.', 5000);
       if (!rm.text) rm.text = d ? 'Done.' : 'I could not make that change.';
     }
   } catch (e) {

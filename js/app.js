@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.66';
+const APP_VERSION = '1.10.67';
 const view = () => $('#view');
 let route = 'library';
 

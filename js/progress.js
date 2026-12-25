@@ -171,14 +171,16 @@ function applyChanges(x, at) {
    Recorded on the reply in the same shape as applyChanges, so deleting or rewinding past it puts the numbers back. */
 function setFormat() {
   const defs = P.story.statDefs;
-  return `CHANGING NUMBERS. If, and only if, the player's latest message above asks you to change a relationship value, stat, ${hasMoney() ? 'money, ' : ''}item, skill or sheet line, end your answer with <<<SET>>> on its own line and then one JSON object holding only what they asked for. The app makes the change from that block, and nothing changes without it, so never say something was changed unless the block is there. Do what they ask even if the story hasn't earned it. Earlier notes above may claim changes that never happened: go by the current values in <scene_context>.
+  return `MAKING CHANGES. If, and only if, the player's latest message above asks you to change a relationship value, stat, ${hasMoney() ? 'money, ' : ''}item, skill or sheet line, or tells you how the story is or should go, end your answer with <<<SET>>> on its own line and then one JSON object holding only what they asked for. The app makes the change from that block, and nothing changes without it, so never say something was changed or noted unless the block is there. A question, or a request to wait or not continue yet, needs no block. Do what they ask even if the story hasn't earned it. Earlier notes above may claim changes that never happened: go by the current values in <scene_context>.
 Keys (use "value" for an exact new number, or "add" to raise or lower it by that much, never both):
 "rel":[{"id":"character_id","value":50}]
 ${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","value":12}] with stat ids ${defs.map((d) => `${d.id} (${d.name})`).join(', ')}.${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join(' and ')}, "value" and "add" change what is left now; add "max":true to change the maximum instead.` : ''}
 ` : ''}${hasMoney() ? `"money":[{"who":"player","value":5}] in ${P.story.currency.name || 'the main coin'}.
 ` : ''}"items" or "skills":[{"who":"player","op":"add","name":"…","desc":"…"}] (op: add, remove or update; items may carry "qty").
 "custom":[{"who":"player","title":"Condition","text":"the full new line"}]
-You can't change anything else from here, such as past messages, story notes or settings; if asked, say so plainly instead of agreeing.`;
+"notes":[{"op":"add","text":"Emperor Sierra is a woman and Arisha's mother."}] for a fact or wish that should hold from now on: one or two plain sentences in the third person that make sense on their own. To change or drop an earlier one, use "op":"remove" with its exact text from "Notes from the player", and add the new version if there is one.
+"next":"Seria wins the fight on the stairs." for something meant only for the next scene.
+You can't change past messages or the app's settings from here; if asked, say so plainly instead of agreeing.`;
 }
 function applySets(x, at) {
   const why = 'You asked', d = applyChanges({ items: x.items, skills: x.skills, custom: x.custom }, at) || {};
@@ -213,7 +215,23 @@ function applySets(x, at) {
     const delta = roundMoney(Math.max(0, to) - before); if (!delta) continue;
     sh.money = roundMoney(before + delta); push('money', { who, delta, why });
   }
+  const L = P.p.canon = P.p.canon || [], same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  for (const n of arr(x.notes)) {   // lasting notes live in the Canon list, marked as the player's own
+    const text = String((n && typeof n === 'object' ? n.text : n) || '').trim().slice(0, 600); if (!text) continue;
+    const i = L.findIndex((c) => same(c.text, text));
+    if (/^remove$/i.test(n.op || '')) { if (i >= 0 && L[i].ooc) push('notes', { op: 'remove', text, prev: L.splice(i, 1)[0] }); continue; }
+    if (i >= 0) continue;
+    const c = { id: uid('c'), text, from: at, ooc: true }; L.push(c); push('notes', { op: 'add', id: c.id, text });
+  }
+  const next = Array.isArray(x.next) ? x.next.join(' ') : x.next;
+  if (typeof next === 'string' && next.trim()) d.next = next.trim().slice(0, 600);
   return Object.keys(d).length ? d : null;
+}
+/* one-time wishes: read from the asides since the last story reply, so a retry still gets them and a rewind drops them */
+function nextWishes() {
+  const out = [];
+  for (let i = P.msgs.length - 1; i >= 0 && P.msgs[i].role !== 'narrator'; i--) if (P.msgs[i].d?.next) out.unshift('- ' + P.msgs[i].d.next);
+  return out.join('\n');
 }
 /* reverses a message's changes (used by edit/delete/regenerate in step 6) */
 function undoChanges(d) {
@@ -222,6 +240,11 @@ function undoChanges(d) {
     const c = P.story.cast.find((x) => x.id === r.id); if (!c) continue;
     const R = relOf(c); R.value -= r.delta; R.blurb = r.prevBlurb ?? R.blurb;
     const k = R.log.map((x) => x.why).lastIndexOf(r.why); if (k >= 0) R.log.splice(k, 1);
+  }
+  for (const n of arr(d.notes).slice().reverse()) {
+    const L = P.p.canon = P.p.canon || [];
+    if (n.op === 'remove') { if (n.prev && !L.some((c) => c.id === n.prev.id)) L.push(n.prev); }
+    else { const i = L.findIndex((c) => c.id === n.id); if (i >= 0) L.splice(i, 1); }
   }
   for (const m of arr(d.money).slice().reverse()) { const sh = sheetFor(m.who); sh.money = roundMoney((Number(sh.money) || 0) - m.delta); }
   for (const s of arr(d.stats).slice().reverse()) { const st = sheetFor(s.who).stats[s.stat]; if (st) st[s.field] = (Number(st[s.field]) || 0) - s.delta; }
@@ -255,6 +278,8 @@ function changePills(d) {
     ...arr(d.items).map((k) => `<span class="pill g">◆ ${k.op === 'remove' ? 'Lost' : 'Got'}: ${esc(k.name)}</span>`),
     ...arr(d.custom).map((k) => `<span class="pill s">✎ ${esc(k.title)}: ${esc(k.text.length > 60 ? k.text.slice(0, 58) + '…' : k.text)}</span>`),
     ...arr(d.money).map((m) => `<span class="pill ${m.delta < 0 ? 'b' : 'g'}" title="${esc(m.why || '')}">● ${esc(name(m.who))} ${m.delta > 0 ? '+' : '−'}${esc(fmtMoney(Math.abs(m.delta)))}${m.why ? ` · ${esc(m.why)}` : ''}</span>`)];
+  for (const n of arr(d.notes)) pills.push(`<span class="pill s">📌 ${n.op === 'remove' ? 'Dropped' : 'Noted'}: ${esc(n.text)}</span>`);
+  if (d.next) pills.push(`<span class="pill s">➜ Next reply: ${esc(d.next)}</span>`);
   return pills.length ? `<div class="chg">${pills.join('')}</div>` : '';
 }
 
