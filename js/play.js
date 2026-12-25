@@ -357,11 +357,25 @@ function splitCast(input) {
   }
   return { spot, roster };
 }
+const clipAt = (t, n) => { t = String(t || '').trim(); return t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '') + '…'; };
+function knowsLine(c) {
+  const me = persona()?.name?.split(' ')[0] || 'the player character', a = acquaintance(P.p, c);
+  if (!a) return `Has not met ${me} yet.`;
+  return `Already knows ${me}${a.n ? (a.name ? ' by name' : ' by sight, but not by name') : ''}: recognizes him at once and treats him as someone they've dealt with, never as a stranger.`;
+}
+/* one line for each character who isn't in the scene. The ones who know the player carry enough to walk in and pick up where they left off */
+function rosterLine(p, c) {
+  const head = `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}`;
+  if (!castMet(p, c)) return head + ' · not met yet';
+  const me = persona()?.name?.split(' ')[0] || 'the player', a = acquaintance(p, c), r = p.rels?.[c.id];
+  return `${head}${c.appearance ? ' · ' + clipAt(c.appearance.split(/[;(]/)[0], 60) : ''}${r ? ` · relationship ${r.value}${r.blurb ? ' ' + r.blurb : ''}` : ''} · KNOWS ${me.toUpperCase()}${a.n && !a.name ? ' (not his name)' : ''}${a.last ? `; last memory: "${clipAt(a.last, 150)}"` : ''}`;
+}
 function castBlock(c, recent = '') {
   const moods = Object.keys(c.portraits || {});
   return [`• ${c.name} (id: ${c.id})${c.role ? ' — ' + c.role : ''}`,
     c.appearance && `  Appearance: ${c.appearance}`, c.personality && `  Personality: ${c.personality}`,
     c.speech && `  Speech: ${c.speech}`, c.background && `  Background: ${c.background}`,
+    `  ${knowsLine(c)}`,
     `  Relationship with the player: ${relText(c, true)}`,
     sheetHas(P.p.sheets?.[c.id]) && `  Sheet: ${sheetText(P.p.sheets[c.id]).replace(/\n/g, '\n  ')}`,
     c.secret && `  Narrator secret (never reveal directly): ${c.secret}`,
@@ -403,7 +417,7 @@ function knowledgeBlock(p) {
   return `Who was there for each recent scene (oldest first; the last one is the current scene):
 ${scenes.slice(-14).map((g) => `- ${g.day ? g.day + ', ' : ''}${g.loc}: ${[...g.who].join(', ') || 'only ' + me}`).join('\n')}
 Before writing a line for anyone, check this list. If they weren't there, they don't know what happened, what was said, who was present or what ${me} did or carried, unless it was told to them in a scene above. They can react to what they see, smell or hear now, guess (and guess wrong), or ask.
-Anyone who isn't in the list above hasn't been with ${me} lately: they know only what their own memories and earlier scenes gave them, and have not heard about any scene in this list. If they've only met briefly, they treat ${me} that way, and don't use his name or know his business unless he told them. A secret ${me} keeps, or was asked to keep, stays unknown to the people it's kept from.`;
+Anyone who isn't in the list above hasn't been with ${me} lately and has not heard about any scene in this list, but they still remember every earlier meeting: anyone marked as knowing ${me} recognizes him and never treats him as a stranger, however long it has been. Someone marked as not knowing his name doesn't use it until they hear it. A secret ${me} keeps, or was asked to keep, stays unknown to the people it's kept from.`;
 }
 /* when the player hasn't met anyone new for a while, put a few unmet cast members' full profiles in front of
    the narrator with a nudge to work one in. Rotates through the unmet cast so it isn't always the same three */
@@ -452,7 +466,7 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Keyword Book (background: use an entry when it is relevant)', kw.filter((k) => kwAll || k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
     ['Keyword Book', kw.filter((k) => !kwAll && !k.always).map((k) => `[${(k.keys || []).join(', ')}]\n${k.body}`).join('\n\n')],
     ...memorySections(p),
-    ['Cast off-screen', roster.map((c) => `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}${castMet(p, c) ? (p.rels?.[c.id] ? ' · relationship ' + p.rels[c.id].value : '') : ' · not met yet'}`).join('\n')],
+    ['Cast off-screen (if one marked KNOWS walks in, they recognize the player character on sight, use what they remember and pick up where they left off; keep the look given here)', roster.map((c) => rosterLine(p, c)).join('\n')],
     ['Cast in scene or just mentioned', spot.map((c) => castBlock(c, recentText(input))).join('\n\n') || 'None.'],
     ['Unmet cast to introduce soon', ooc ? '' : spotlightBlock(p)],
     ['Who knows what', knowledgeBlock(p)],
@@ -565,6 +579,7 @@ async function narrate(cont = false, extra = '') {
   const sample = await getSample();
   if (!sample) { P.busy = false; P.dir = ''; P.dirLabel = ''; toast('Add your Gemini API key in Settings → Models first.', 7000); renderFeed(true); return; }
   const model = P.p.settings.model;
+  await loadMetBanks(P.p).catch(() => null);
   const pr = assemble(cont, extra);
   saveContext(pr, model);
   const nm = newMsg('narrator', '', { model, partial: true });

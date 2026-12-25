@@ -86,7 +86,21 @@ function pickFor(p, c) {
   const k = P.recallPick?.[c.id];
   return k && k.scene === sceneKey(p) && lastNarIndex() - k.at < 10 ? k : null;
 }
+/* everyone the player has met: their memories are read in before each reply, so a returning character is never a blank */
+async function loadMetBanks(p) { await Promise.all(P.story.cast.filter((c) => hasMet(p, c)).map((c) => bankOf(p, c.id).catch(() => null))); }
+/* how a character already knows the player, from their own memories: {name: knows his name?, last: newest memory} */
+function acquaintance(p, c) {
+  if (!hasMet(p, c)) return null;
+  const mems = arrU(bankCached(p, c.id)?.play), first = String(persona()?.name || '').split(' ')[0].toLowerCase();
+  return { name: !!first && mems.some((m) => norm(m.text).split(' ').includes(norm(first))), n: mems.length, last: mems.length ? String(mems[mems.length - 1].text) : '' };
+}
 function recallFor(p, c, recent) {
+  const out = recallPicks(p, c, recent);
+  const play = arrU(bankCached(p, c.id)?.play);     // always the newest ones too, even when no keyword matches
+  for (let i = play.length - 1; i >= 0 && i >= play.length - 2; i--) if (!out.some((m) => m.id === play[i].id)) { if (out.length >= RECALL_MAX) out.pop(); out.push(play[i]); }
+  return out;
+}
+function recallPicks(p, c, recent) {
   const cand = candidates(p, c, recent);
   const pick = pickFor(p, c);
   if (pick) {
