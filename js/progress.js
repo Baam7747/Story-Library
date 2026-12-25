@@ -382,11 +382,12 @@ function openSheet(who = 'player') {
 }
 
 /* ---------- playthrough settings ---------- */
+const modelLine = (id) => (!id || id === 'default' ? `Default (${modelName(PLATFORM.modelFor('')) || 'from Settings'})` : modelName(id));
 function openPlaySettings() {
   const st = P.p.settings;
   const personas = P.story.personas;
   const html = `<div class="form">
-    ${field(st, 'Narrator model', 'model', { kind: 'select', options: MODELS.map((m) => [m.id, `${m.label} · ${m.desc}`]) })}
+    <div class="field"><span>Narrator model</span><button class="btn block mpick" type="button" id="stModel"><span class="grow">${esc(modelLine(st.model))}</span>${ICON.chev || '⌄'}</button><span class="hint">For this playthrough only. Add more AI services in Settings → Models.</span></div>
     ${field(st, 'Reply length', 'length', { kind: 'select', options: [['short', 'Short · 200-350 words'], ['medium', 'Medium · 350-600 words (OOC)'], ['long', 'Long · 600-900 words']] })}
     ${personas.length > 1 ? field({ personaId: P.p.personaId }, 'Playing as', 'personaId', { kind: 'select', options: personas.map((x) => [x.id, x.name]) }) : ''}
     ${field(st, 'Guidance for the next reply', 'guidance', { kind: 'area', rows: 3, hint: 'Used once, then cleared.', ph: 'e.g. Have Riley bring up the ranking test.' })}
@@ -397,8 +398,13 @@ function openPlaySettings() {
     <div class="list">${Object.entries(JOBS).map(([k, j]) => { const s = P.p.jobState?.[k]; return `<div class="item jobrow"><label class="toggle"><input type="checkbox" data-job="${k}" ${st.jobsOff?.[k] ? '' : 'checked'}><span class="sw" aria-hidden="true"></span><span><b>${esc(j.label)}</b><span class="hint">${esc(j.desc)}${s?.autoPaused && st.jobsOff?.[k] ? ' · paused after errors' : ''}${s?.err ? ' · last error: ' + esc(s.err) : ''}</span></span></label>
       <select data-jobmodel="${k}" aria-label="${esc(j.label)} model">${[{ id: 'job', label: 'Background model (Settings)' }, ...MODELS.filter((m) => m.id !== 'default')].map((m) => `<option value="${m.id}" ${(MODELS.some((x) => x.id === (st.jobs?.[k] || JOB_MODELS[k])) ? (st.jobs?.[k] || JOB_MODELS[k]) : 'job') === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>`; }).join('')}</div>
   </div>`;
-  const w = sheetModal('Playthrough settings', html, null);
   let changed = false;
+  const w = sheetModal('Playthrough settings', html, null);
+  $('#stModel', w).onclick = () => pickModelDlg('Narrator model', st.model === 'default' ? '' : st.model, `Default (${modelName(PLATFORM.modelFor('')) || 'from Settings'})`, async (id) => {
+    st.model = id || 'default'; changed = true; $('#stModel span', w).textContent = modelLine(st.model);
+    const pill = $('#modelBtn span'); if (pill) pill.textContent = modelShort(); await PlayStore.saveMeta();
+  });
+
   bindForm($('.mbody', w), st, (path, v) => { changed = true; if (path === 'personaId') { P.p.personaId = v; delete st.personaId; } });
   $('.mbody', w).addEventListener('change', (e) => {
     const j = e.target.closest('[data-job]'), jm = e.target.closest('[data-jobmodel]');

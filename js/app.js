@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.71';
+const APP_VERSION = '1.10.72';
 const view = () => $('#view');
 let route = 'library';
 
@@ -207,41 +207,97 @@ async function renderSettings() {
 
 /* ---------- Settings → Gemini ---------- */
 const SAFETY_LEVELS = [['BLOCK_NONE', 'Off (only Google\'s fixed limits)'], ['BLOCK_ONLY_HIGH', 'Lenient (block only clearly harmful)'], ['BLOCK_MEDIUM_AND_ABOVE', 'Standard'], ['BLOCK_LOW_AND_ABOVE', 'Strict']];
-function modelSelect(id, cur, list, blank) {
-  const opts = list.length ? list : (cur ? [{ id: cur, label: cur }] : []);
-  return `<select id="${id}">${blank ? `<option value="">${esc(blank)}</option>` : ''}${opts.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>`;
-}
 function storySet() {
   const c = PLATFORM.cfg();
   return `<div class="sec-h">${ICON.book} Writing</div>
   <div class="card glow">
-    <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">How readily Gemini blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
-    <label class="field"><span>Narrator thinking</span><select id="gThink">${[['minimal', 'Off (like OOC: fastest, cheapest)'], ['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'minimal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Gemini thinks before it writes; thinking is billed like output. Background jobs use as little as the model allows.</span></label>
+    <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">Gemini only: how readily it blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
+    <label class="field"><span>Narrator thinking</span><select id="gThink">${[['minimal', 'Off (like OOC: fastest, cheapest)'], ['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'minimal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Some models think before they write, and it's billed like output. A few can't turn it off, so they think as little as they allow. Background jobs always use the least.</span></label>
     <p class="faint" style="font-size:14px;margin-bottom:0">Reply length, memory and background jobs are set per playthrough: open one, then ☰ → Settings.</p>
   </div>`;
 }
+/* ---------- Settings → Models: any mix of services ---------- */
+const allModels = () => [...PLATFORM.cfg().models.map((m) => ({ ...m, group: 'Google Gemini' })), ...PROVIDERS.models()];
+const modelName = (id) => { if (!id) return ''; const m = allModels().find((x) => x.id === id); return m ? m.label : id.replace(/^\w+:/, ''); };
+/* a typical story reply here: about 40,000 tokens in, three quarters of them reused, 1,500 out */
+function replyCost(id) { const x = PLATFORM.priceOf(id); if (!x || !(x.in || x.out)) return null;
+  const usd = (10000 * x.in + 30000 * x.hit + 1500 * x.out) / 1e6;
+  return /claude/.test(id) ? usd * 1.3 + 2500 * x.in / 1e6 : usd; }   // Claude counts about 30% more tokens for the same text and charges extra to store new ones
+const costTxt = (id) => { const c = replyCost(id); return c == null ? '' : c < .001 ? 'under 0.1¢ a reply' : `about ${(c * 100).toFixed(1)}¢ a reply`; };
+function pickModelDlg(title, cur, blank, onPick) {
+  const list = allModels(), rx = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
+  const w = sheetModal(title, `<input id="mpQ" type="search" placeholder="Search ${list.length} models" autocomplete="off" spellcheck="false" aria-label="Search models"><p class="faint small" style="margin:8px 2px">Costs are rough: a normal reply, with most of the story reused at the discount.</p><div id="mpL"></div>`);
+  const draw = () => {
+    const q = rx($('#mpQ', w).value), hit = list.filter((m) => { const t = (m.label + ' ' + m.id + ' ' + m.group).toLowerCase(); return q.every((x) => t.includes(x)); });
+    const groups = [...new Set(hit.map((m) => m.group))], LIM = q.length ? 80 : 40;
+    $('#mpL', w).innerHTML = (blank && !q.length ? `<button class="mprow${cur ? '' : ' on'}" data-id=""><b>${esc(blank)}</b></button>` : '') + (groups.map((g) => {
+      const ms = hit.filter((m) => m.group === g), show = ms.slice(0, LIM);
+      return `<h4 class="nth">${esc(g)}</h4>${show.map((m) => `<button class="mprow${m.id === cur ? ' on' : ''}" data-id="${esc(m.id)}"><b>${esc(m.label)}</b><span class="faint small">${esc(costTxt(m.id) || 'price not known')}</span></button>`).join('')}${ms.length > LIM ? `<p class="faint small" style="margin:6px 2px">${ms.length - LIM} more. Search to find them.</p>` : ''}`;
+    }).join('') || '<p class="muted">Nothing matches.</p>');
+  };
+  $('#mpQ', w).oninput = draw; draw();
+  $('#mpL', w).onclick = async (e) => {
+    const b = e.target.closest('.mprow'); if (!b) return; const id = b.dataset.id; w.remove();
+    const picked = [...new Set([id, ...(PLATFORM.cfg().picked || [])])].filter((x) => x.startsWith('openrouter:')).slice(0, 12);
+    await PLATFORM.saveCfg({ picked }); setModels(PLATFORM.cfg().models); await onPick(id);
+  };
+}
+function serviceRow(p) {
+  const S = PROVIDERS.LIST[p], c = PROVIDERS.conf(p), on = PROVIDERS.ready(p);
+  return `<details class="item svc" data-svc="${p}"><summary><b class="grow">${esc(S.name)}</b><span class="pill ${on ? 'g' : ''}">${on ? 'On' : 'Not set up'}</span></summary>
+    <p class="muted small" style="margin:10px 0">${esc(S.about)}${S.site ? ` Get a key at ${esc(S.site)}.` : ''}</p>
+    ${p === 'custom' ? `<label class="field"><span>Address</span><input data-url type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com/v1" value="${esc(c.url || '')}"></label>` : ''}
+    <label class="field"><span>API key${p === 'custom' ? ' (if it needs one)' : ''}</span><input data-key type="password" autocomplete="off" spellcheck="false" placeholder="${c.key ? 'Saved · ••••' + esc(c.key.slice(-4)) : 'Paste your key'}"></label>
+    <div class="keyrow"><button class="btn primary" data-act="save">${ICON.key} ${on ? 'Check again' : 'Save and check'}</button>${on ? '<button class="btn ghost" data-act="off">Remove</button>' : ''}</div>
+    <p class="faint small" data-out style="margin:10px 2px 0">${on ? (c.models || []).length + ' models available' : ''}</p></details>`;
+}
 function modelSet() {
-  const c = PLATFORM.cfg(), has = !!c.key, u = PLATFORM.lastUsage();
+  const c = PLATFORM.cfg(), has = !!c.key, any = allModels().length > 0, u = PLATFORM.lastUsage();
+  const pick = (id, label, cur, blank, hint) => `<div class="field"><span>${label}</span><button class="btn block mpick" id="${id}"><span class="grow">${esc(cur ? modelName(cur) : blank)}</span>${ICON.chev || '⌄'}</button><span class="hint">${id === 'gNarr' && cur && costTxt(cur) ? esc(costTxt(cur).replace(/^a/, 'A').replace(/^u/, 'U')) + '. ' : ''}${hint}</span></div>`;
   const key = `
-    <p class="muted" style="margin-top:0">The narrator runs on Google Gemini with your own API key. Get one at aistudio.google.com → Get API key. It stays on this device and, if you use cloud save, in your private save.</p>
+    <p class="muted small" style="margin:10px 0">Google's own API. Get a key at aistudio.google.com → Get API key.</p>
     <label class="field"><span>API key</span><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? 'Saved · ' + esc('••••' + c.key.slice(-4)) : 'Paste your key'}"></label>
     <div class="keyrow"><button class="btn primary" id="gSave">${ICON.key} ${has ? 'Replace' : 'Save key'}</button><button class="btn ghost" id="gTest" ${has ? '' : 'disabled'}>${ICON.pulse} Test</button></div>
-    <div class="keymeta"><span id="gOut" class="faint">${has ? (c.models.length ? c.models.length + ' models available' : 'Tap Test to load your models') : 'No key yet'}</span>${has ? '<button class="link" id="gForget">Remove key</button>' : ''}</div>
-  `;
-  return `${has ? '' : `<div class="sec-h">${ICON.key} Google Gemini key</div><div class="card glow">${key}</div>`}
-  <div class="sec-h"${has ? '' : ' style="margin-top:26px"'}>${ICON.spark} Models</div>
+    <div class="keymeta"><span id="gOut" class="faint">${has ? (c.models.length ? c.models.length + ' models available' : 'Tap Test to load your models') : 'No key yet'}</span>${has ? '<button class="link" id="gForget">Remove key</button>' : ''}</div>`;
+  return `<div class="sec-h">${ICON.spark} Models</div>
   <div class="card glow">
-    <label class="field"><span>Narrator model</span>${modelSelect('gNarr', c.narrator, c.models, 'Choose after testing your key')}<span class="hint">Writes the story. Pick the best model your key offers.</span></label>
-    <label class="field"><span>Background model</span>${modelSelect('gJobs', c.jobs, c.models, 'Same as the narrator')}<span class="hint">Summaries, wiki, keywords and memory. A cheaper model is fine here.</span></label>
+    ${any ? pick('gNarr', 'Narrator model', c.narrator, 'Choose a model', 'Writes the story. A playthrough with its own model keeps it: tap the model name at the top of the story to change that one.') + pick('gJobs', 'Background model', c.jobs, 'Same as the narrator', 'Summaries, wiki, keywords and memory. A cheaper model is fine here.') : '<p class="muted" style="margin:0">Add a key for any service below, then choose your models here.</p>'}
   </div>
+  <div class="sec-h" style="margin-top:26px">${ICON.key} AI services</div>
+  <div class="card"><p class="muted small" style="margin-top:0">Set up one or several and mix them: say, one for the narrator and a cheaper one for background work. Keys stay on this device and, if you use cloud save, in your private save.</p>
+    <div class="list"><details class="item" ${has || PROVIDERS.models().length ? '' : 'open'}><summary><b class="grow">Google Gemini</b><span class="pill ${has ? 'g' : ''}">${has ? 'On' : 'Not set up'}</span></summary>${key}</details>
+    ${Object.keys(PROVIDERS.LIST).map(serviceRow).join('')}</div></div>
   <div class="sec-h" style="margin-top:26px">${ICON.pulse} Cost</div>
   <div class="card">
-    ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(u.model)}${u.usage ? ' · ' + (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + ((u.usage.candidatesTokenCount || 0) + (u.usage.thoughtsTokenCount || 0)).toLocaleString() + ' out tokens' : ''}${u.usd != null ? ' · about $' + u.usd.toFixed(3) : ''}</p>` : ''}
+    ${u ? `<p class="faint" style="font-size:13px;margin-bottom:0">Last reply: ${esc(modelName(u.model))}${u.usage ? ' · ' + (u.usage.promptTokenCount || 0).toLocaleString() + ' in / ' + ((u.usage.candidatesTokenCount || 0) + (u.usage.thoughtsTokenCount || 0)).toLocaleString() + ' out tokens' : ''}${u.usd != null ? ' · about $' + u.usd.toFixed(3) : ''}</p>` : ''}
     <p class="faint" id="gSpend" style="font-size:13px;margin:4px 0 0"></p>
     <button class="btn ghost block" id="gLog" style="margin:10px 0 6px">${ICON.pulse} Cost log</button>
     <p class="faint" style="font-size:13px;margin:4px 0 0">Each playthrough's ☰ menu shows its own cost per reply.</p>
-  </div>
-  ${has ? `<details class="diag"><summary class="sec-h" style="margin-top:26px">${ICON.key} Google Gemini key <span class="pill g">Saved</span></summary><div class="card">${key}</div></details>` : ''}`;
+  </div>`;
+}
+/* after the list of models changes: forget choices that no longer exist */
+async function tidyModels() {
+  const ids = new Set(allModels().map((m) => m.id)), c = PLATFORM.cfg();
+  await PLATFORM.saveCfg({ narrator: ids.has(c.narrator) ? c.narrator : '', jobs: ids.has(c.jobs) ? c.jobs : '' }); setModels(PLATFORM.cfg().models);
+}
+function bindServices() {
+  document.querySelectorAll('[data-svc]').forEach((d) => d.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const p = d.dataset.svc, S = PROVIDERS.LIST[p], out = d.querySelector('[data-out]'), old = PROVIDERS.conf(p);
+    const put = (v) => { const prov = { ...(PLATFORM.cfg().prov || {}) }; if (v) prov[p] = v; else delete prov[p]; return PLATFORM.saveCfg({ prov }); };
+    if (b.dataset.act === 'off') {
+      if (!(await dialog({ title: `Remove ${S.name}?`, body: 'Its key and models are removed. Your stories are not touched.', ok: 'Remove', danger: true }))) return;
+      await put(null); await tidyModels(); return renderSettings();
+    }
+    const key = d.querySelector('[data-key]').value.trim() || old.key || '', url = p === 'custom' ? d.querySelector('[data-url]').value.trim() : undefined;
+    if (p === 'custom' ? !url : !key) return toast(p === 'custom' ? 'Type the address first.' : 'Paste your key first.');
+    out.textContent = 'Checking…'; b.disabled = true;
+    try {
+      const models = await PROVIDERS.check(p, { key, url });
+      await put({ key, ...(url ? { url } : {}), models }); setModels(PLATFORM.cfg().models);
+      toast(`${S.name} works · ${models.length} models. Choose one above.`, 5000); renderSettings();
+    } catch (x) { b.disabled = false; out.textContent = (x.code === 'offline' || x.code === 'bad_url' ? x.message : sampleMsg(x)) + (x.status && x.message ? ` (${String(x.message).slice(0, 140)})` : ''); }
+  }));
 }
 function bindGemini() {
   const out = $('#gOut');
@@ -253,7 +309,7 @@ function bindGemini() {
       const c = PLATFORM.cfg();
       const pro = list.find((m) => /pro/.test(m.id)) || list[0];
       const flash = list.find((m) => /flash/.test(m.id) && !/lite|preview|exp/.test(m.id)) || list.find((m) => /flash/.test(m.id)) || list[0];
-      await PLATFORM.saveCfg({ models: list, narrator: c.narrator && list.some((m) => m.id === c.narrator) ? c.narrator : (pro?.id || ''), jobs: c.jobs && list.some((m) => m.id === c.jobs) ? c.jobs : (flash?.id || '') });
+      await PLATFORM.saveCfg({ models: list, narrator: c.narrator && (PROVIDERS.split(c.narrator) || list.some((m) => m.id === c.narrator)) ? c.narrator : (pro?.id || ''), jobs: c.jobs && (PROVIDERS.split(c.jobs) || list.some((m) => m.id === c.jobs)) ? c.jobs : (flash?.id || '') });
       setModels(list);
       toast('Key works · ' + list.length + ' models'); renderSettings();
     } catch (e) { out.textContent = sampleMsg(e) + (e.message && e.code ? ' (' + String(e.message).slice(0, 140) + ')' : ''); }
@@ -264,13 +320,14 @@ function bindGemini() {
     await PLATFORM.saveCfg({ key: k }); $('#gKey').value = ''; await test();
   };
   if ($('#gTest')) $('#gTest').onclick = test;
-  if ($('#gForget')) $('#gForget').onclick = async () => { if (await dialog({ title: 'Remove key?', body: 'The narrator stops working until you add a key again. Your stories are not touched.', ok: 'Remove', danger: true })) { await PLATFORM.saveCfg({ key: '', models: [] }); setModels([]); renderSettings(); } };
+  if ($('#gForget')) $('#gForget').onclick = async () => { if (await dialog({ title: 'Remove key?', body: 'Gemini models stop working until you add a key again. Your stories are not touched.', ok: 'Remove', danger: true })) { await PLATFORM.saveCfg({ key: '', models: [] }); await tidyModels(); renderSettings(); } };
   if ($('#gLog')) $('#gLog').onclick = () => Usage.open();
-  $('#gNarr').onchange = (e) => PLATFORM.saveCfg({ narrator: e.target.value });
-  $('#gJobs').onchange = (e) => PLATFORM.saveCfg({ jobs: e.target.value });
+  if ($('#gNarr')) $('#gNarr').onclick = () => pickModelDlg('Narrator model', PLATFORM.cfg().narrator, '', async (id) => { await PLATFORM.saveCfg({ narrator: id }); renderSettings(); });
+  if ($('#gJobs')) $('#gJobs').onclick = () => pickModelDlg('Background model', PLATFORM.cfg().jobs, 'Same as the narrator', async (id) => { await PLATFORM.saveCfg({ jobs: id }); renderSettings(); });
+  bindServices();
   $('#gSafe').onchange = (e) => PLATFORM.saveCfg({ safety: e.target.value });
   $('#gThink').onchange = (e) => PLATFORM.saveCfg({ thinking: e.target.value, thinkSet: true });
-  PLATFORM.spend().then((sp) => { const el = $('#gSpend'); if (el && sp && sp.month === new Date().toISOString().slice(0, 7)) el.textContent = `This month on this device: about $${sp.usd.toFixed(2)} over ${sp.calls} requests (an estimate; Google AI Studio has the real bill).`; }).catch(() => {});
+  PLATFORM.spend().then((sp) => { const el = $('#gSpend'); if (el && sp && sp.month === new Date().toISOString().slice(0, 7)) el.textContent = `This month on this device: about $${sp.usd.toFixed(2)} over ${sp.calls} requests (an estimate; each service's website has the real bill).`; }).catch(() => {});
 }
 
 /* ---------- Settings → From Claude ---------- */
@@ -589,7 +646,7 @@ function bindCloud() {
     const c = await Cloud.conf();
     const when = c.last ? 'Last synced ' + new Date(c.last).toLocaleString() : 'Not synced on this device yet.';
     card.innerHTML = c.token ? `
-      <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Saves include your stories, playthroughs, pictures, settings and Gemini key. Opening the app offers any newer save from another device.</p>
+      <p class="muted" style="margin-top:0">Signed in · saving to <b>${esc(c.repo)}</b>. Saves include your stories, playthroughs, pictures, settings and API keys. Opening the app offers any newer save from another device.</p>
       <label class="check" style="display:flex;gap:10px;align-items:center;margin:4px 2px 12px"><input type="checkbox" style="width:22px;height:22px;flex:none;margin:0" id="ghAuto" ${c.auto !== false ? 'checked' : ''}> <span>Save automatically after every turn</span></label>
       <div class="keyrow"><button class="btn primary" id="ghSave">${ICON.doc} Save</button><button class="btn ghost" id="ghLoad">${ICON.plus} Load</button></div>
       <div id="ghOut" class="faint" style="margin:10px 2px 0;font-size:14px">${esc(when)}</div>

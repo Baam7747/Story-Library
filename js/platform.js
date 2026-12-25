@@ -41,7 +41,7 @@ const PLATFORM = (() => {
 
   /* ---------- settings kept on the phone (API key, models) ---------- */
   const CFG_KEY = 'gemini';
-  let cfg = { key: '', narrator: '', jobs: '', safety: 'BLOCK_ONLY_HIGH', thinking: 'minimal', models: [], passphrase: '' };
+  let cfg = { key: '', narrator: '', jobs: '', safety: 'BLOCK_ONLY_HIGH', thinking: 'minimal', models: [], passphrase: '', prov: {}, picked: [] };
   async function loadCfg() { try { const v = await get('kv', CFG_KEY); if (v) cfg = { ...cfg, ...v }; if (cfg.thinking === 'low' && !cfg.thinkSet) cfg.thinking = 'minimal'; } catch (_) {} return cfg; }   // old default → OOC's (off)
   async function saveCfg(patch) { cfg = { ...cfg, ...patch }; await put('kv', CFG_KEY, cfg); return cfg; }
 
@@ -96,6 +96,7 @@ const PLATFORM = (() => {
   /* the app still asks for Claude model ids in a few places; map them to the user's Gemini choices */
   function pickModel(opts) {
     const m = (opts && opts.model) || '';
+    if (typeof PROVIDERS !== 'undefined' && PROVIDERS.split(m)) return m;
     if (/^gemini|^gemma|^models\//.test(m)) return m.replace(/^models\//, '');
     const light = /haiku|sonnet|^job$/.test(m);
     return (light ? (cfg.jobs || cfg.narrator) : (cfg.narrator || cfg.jobs)) || 'gemini-2.5-flash';
@@ -156,8 +157,14 @@ const PLATFORM = (() => {
   get('kv', 'noMinimal').then((v) => (v || []).forEach((m) => noMinimal.add(m))).catch(() => {});
   function rememberNoMinimal(m) { if (noMinimal.has(m)) return; noMinimal.add(m); put('kv', 'noMinimal', [...noMinimal]).catch(() => {}); }
   async function sample(input, opts = {}) {
-    if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     const model = pickModel(opts);
+    if (PROVIDERS.split(model)) {
+      const res = await PROVIDERS.call(model, input, { ...opts, session: (typeof P !== 'undefined' && P.p && P.p.id) || '' }, false);
+      lastUsage = { model, usage: res.usage, at: Date.now(), usd: track(model, res.usage) };
+      if (typeof Usage !== 'undefined') Usage.add(opts.job || 'reply', model, costOf(model, res.usage), res.sent);
+      delete res.sent; return res;
+    }
+    if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     let r, sent;
     try {
       r = await fetch(`${API}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
@@ -217,8 +224,16 @@ const PLATFORM = (() => {
     return undefined;
   }
   sample.json = async (input, opts = {}) => {
-    if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     const model = pickModel(opts);
+    if (PROVIDERS.split(model)) {
+      const res = await PROVIDERS.call(model, input, opts, true);
+      bgUsd += track(model, res.usage) || 0;
+      if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, res.usage));
+      const parsed = parseJsonLoose(res.text); if (parsed !== undefined) return parsed;
+      if (!opts._retried) return sample.json(input, { ...opts, _retried: true });
+      throw err('bad_json', res.truncated ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.');
+    }
+    if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     let r;
     try {
       r = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
@@ -260,6 +275,7 @@ const PLATFORM = (() => {
   function priceOf(model) { const p = PRICES.find(([rx]) => rx.test(model)); return p ? { in: p[1], out: p[2] } : null; }
   /* what one request cost, from the token counts Google reports: {usd, in, hit (cached part of in), out} */
   function costOf(model, u) {
+    if (PROVIDERS.split(model)) return PROVIDERS.cost(model, u);
     const p = priceOf(model); if (!p || !u) return null;
     const inn = u.promptTokenCount || 0, hit = Math.min(u.cachedContentTokenCount || 0, inn), out = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0);
     return { usd: ((inn - hit + hit * cacheRate(model)) * p.in + out * p.out) / 1e6, in: inn, hit, out };
@@ -331,6 +347,6 @@ const PLATFORM = (() => {
   return {
     ready, blobUrl, putBlob, cfg: () => cfg, modelFor: (m) => pickModel({ model: m }), saveCfg, listModels, exportAll, importAll, usage, persist,
     docsAll: async () => (await exportAllDocs()), blobIds: () => keys('blobs'), blobGet: (id) => get('blobs', id), blobB64: async (id) => { const bl = await get('blobs', id); return bl ? { type: bl.type, data: await b64(bl) } : null; },
-    lastUsage: () => lastUsage, costOf, bgUsd: () => bgUsd, spend: () => get('kv', 'spend'), priceOf, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
+    lastUsage: () => lastUsage, costOf, bgUsd: () => bgUsd, spend: () => get('kv', 'spend'), priceOf: (m) => { if (PROVIDERS.split(m)) return PROVIDERS.price(m, 40000); const x = priceOf(m); return x && { ...x, hit: x.in * cacheRate(m) }; }, kvGet: (k) => get('kv', k), kvPut: (k, v) => put('kv', k, v)
   };
 })();

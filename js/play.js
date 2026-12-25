@@ -546,14 +546,15 @@ function modelOpts(id) {
   return { model: id, modelTier: /opus|fable/.test(id) ? 'complex' : 'default' };
 }
 function sampleMsg(e) {
-  const c = e && e.code;
-  if (c === 'no_key' || c === 'not_granted') return 'Add your Gemini API key in Settings → Models first.';
-  if (c === 'bad_key') return 'Gemini rejected your API key. Check it in Settings → Models.';
-  if (c === 'bad_model') return "That Gemini model isn't available to your key. Pick another in Settings → Models.";
-  if (c === 'offline') return "Couldn't reach Gemini. Check your internet connection, then tap Retry.";
+  const c = e && e.code, who = (e && e.who) || 'Gemini';
+  if (c === 'no_key' || c === 'not_granted') return `Add your ${who} API key in Settings → Models first.`;
+  if (c === 'no_credit') return `Your ${who} account is out of credit. Add some on its website, or switch models in Settings → Models.`;
+  if (c === 'bad_key') return `${who} rejected your API key. Check it in Settings → Models.`;
+  if (c === 'bad_model') return `That ${who} model isn't available to your key. Pick another in Settings → Models.`;
+  if (c === 'offline') return `Couldn't reach ${who}. Check your internet connection, then tap Retry.`;
   if (c === 'rate_limited') return e.reason === 'usage_limit' ? "You've hit your Gemini quota. Wait, or add billing in Google AI Studio." : 'Too many requests at once. Wait a moment, then tap Retry.';
   if (c === 'prompt_too_large') return 'The story context is too big for one request. Open the context viewer to see what is largest.';
-  if (c === 'refused') return "Gemini's safety filter stopped that reply. Try rephrasing, or lower the filter in Settings → Models.";
+  if (c === 'refused') return who === 'Gemini' ? "Gemini's safety filter stopped that reply. Try rephrasing, or lower the filter in Settings → Story." : `${who} declined to write that reply. Try rephrasing, or use another model for this scene.`;
   if (c === 'empty_completion') return 'The narrator returned nothing. Tap Retry.';
   if (c === 'bad_json') return (e.message || 'The background model returned something unreadable.') + ' Tap Retry.';
   if (c === 'upstream_error') return "The narrator's connection dropped. Tap Retry." + (e.message && !/dropped/.test(e.message) ? ' (' + String(e.message).slice(0, 120) + ')' : '');
@@ -577,7 +578,7 @@ async function sendTurn(text) {
 async function narrate(cont = false, extra = '') {
   P.busy = true; P.t0 = Date.now();
   const sample = await getSample();
-  if (!sample) { P.busy = false; P.dir = ''; P.dirLabel = ''; toast('Add your Gemini API key in Settings → Models first.', 7000); renderFeed(true); return; }
+  if (!sample) { P.busy = false; P.dir = ''; P.dirLabel = ''; toast('Add an API key in Settings → Models first.', 7000); renderFeed(true); return; }
   const model = P.p.settings.model;
   await loadMetBanks(P.p).catch(() => null);
   const pr = assemble(cont, extra);
@@ -1001,7 +1002,8 @@ function onFeedClick(e) {
 /* the model pill in the top bar, like OOC's "Basic ⌄" */
 function modelShort() {
   const id = typeof PLATFORM !== 'undefined' ? PLATFORM.modelFor(P.p?.settings?.model || '') : '';
-  const m = ((typeof PLATFORM !== 'undefined' && PLATFORM.cfg().models) || []).find((x) => x.id === id);
+  const m = ((typeof PLATFORM !== 'undefined' && [...PLATFORM.cfg().models, ...PROVIDERS.models()]) || []).find((x) => x.id === id);
+  if (PROVIDERS.split(id)) return String(m?.label || PROVIDERS.split(id).id).replace(/^[^:]*:\s*/, '').replace(/^.*\//, '').replace(/^Claude\s+/i, '').replace(/\s*\(.*\)$/, '');   // "Anthropic: Claude Sonnet 5.6" -> "Sonnet 5.6"
   const nm = String(m?.label || id || '').replace(/^gemini[\s-]+/i, '').replace(/-/g, ' ').replace(/^\d+(\.\d+)?\s+(?!flash|pro)/i, '').trim();   // "gemini-4-helium" -> "Helium", "Gemini 3.6 Flash" -> "3.6 Flash"
   return nm.replace(/\b[a-z]/g, (c) => c.toUpperCase()) || 'Narrator';
 }

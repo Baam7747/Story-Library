@@ -25,6 +25,10 @@ const MODELS = [
 function setModels(list) {
   MODELS.length = 1;
   for (const m of list || []) MODELS.push({ id: m.id, label: m.label, desc: m.desc || '' });
+  if (typeof PROVIDERS === 'undefined') return;
+  /* OpenRouter lists hundreds, so the short menus show only the ones picked before */
+  const seen = PLATFORM.cfg().picked || [];
+  for (const m of PROVIDERS.models()) if (m.p !== 'openrouter' || seen.includes(m.id)) MODELS.push({ id: m.id, label: m.label, desc: m.group });
 }
 /* default models for background jobs (each can be changed per playthrough) */
 const JOB_MODELS = {
