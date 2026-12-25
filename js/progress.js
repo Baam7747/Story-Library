@@ -167,6 +167,54 @@ function applyChanges(x, at) {
   }
   return Object.keys(d).length ? d : null;
 }
+/* out-of-character requests ("make Arisha 50", "give me 10 gold"): exact values the player asks for, no per-scene cap.
+   Recorded on the reply in the same shape as applyChanges, so deleting or rewinding past it puts the numbers back. */
+function setFormat() {
+  const defs = P.story.statDefs;
+  return `CHANGING NUMBERS. If, and only if, the player's latest message above asks you to change a relationship value, stat, ${hasMoney() ? 'money, ' : ''}item, skill or sheet line, end your answer with <<<SET>>> on its own line and then one JSON object holding only what they asked for. The app makes the change from that block, and nothing changes without it, so never say something was changed unless the block is there. Do what they ask even if the story hasn't earned it. Earlier notes above may claim changes that never happened: go by the current values in <scene_context>.
+Keys (use "value" for an exact new number, or "add" to raise or lower it by that much, never both):
+"rel":[{"id":"character_id","value":50}]
+${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","value":12}] with stat ids ${defs.map((d) => `${d.id} (${d.name})`).join(', ')}.${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join(' and ')}, "value" and "add" change what is left now; add "max":true to change the maximum instead.` : ''}
+` : ''}${hasMoney() ? `"money":[{"who":"player","value":5}] in ${P.story.currency.name || 'the main coin'}.
+` : ''}"items" or "skills":[{"who":"player","op":"add","name":"…","desc":"…"}] (op: add, remove or update; items may carry "qty").
+"custom":[{"who":"player","title":"Condition","text":"the full new line"}]
+You can't change anything else from here, such as past messages, story notes or settings; if asked, say so plainly instead of agreeing.`;
+}
+function applySets(x, at) {
+  const why = 'You asked', d = applyChanges({ items: x.items, skills: x.skills, custom: x.custom }, at) || {};
+  const push = (k, v) => (d[k] = d[k] || []).push(v);
+  const num = (v) => (v === null || v === '' || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  const target = (r, before) => { const v = num(r.value), a = num(r.add ?? r.delta); return v != null ? v : a != null ? before + a : null; };
+  const sc = relScale();
+  for (const r of arr(x.rel)) {
+    const c = findChar(r.id || r.name); if (!c) continue;
+    const R = relOf(c), to = target(r, R.value); if (to == null) continue;
+    const v = clamp(Math.round(to), sc.min, sc.max), delta = v - R.value; if (!delta) continue;
+    R.value = v; R.log.push({ at, delta, why }); R.log = R.log.slice(-30);
+    push('rel', { id: c.id, delta, blurb: R.blurb, prevBlurb: R.blurb, why });
+  }
+  for (const s of arr(x.stats)) {
+    const who = whoKey(s.who), key = String(s.stat || '').toLowerCase(); if (!who) continue;
+    const def = P.story.statDefs.find((dd) => dd.id.toLowerCase() === key || dd.name.toLowerCase() === key); if (!def) continue;
+    const sh = sheetFor(who), st = sh.stats[def.id] = sh.stats[def.id] || { base: def.start ?? 0, mod: 0 };
+    if (def.pool && !s.max) {
+      const before = poolCur(sh, def), to = target(s, before); if (to == null) continue;
+      st.cur = clamp(Math.round(to), 0, statEff(sh, def));
+      if (st.cur !== before) push('stats', { who, stat: def.id, field: 'cur', delta: st.cur - before, why });
+      continue;
+    }
+    const before = Number(st.base) || 0, mod = Number(st.mod) || 0, to = target(s, before + mod); if (to == null) continue;
+    st.base = clamp(Math.round(to) - mod, def.min ?? 0, maxOf(def));
+    if (st.base !== before) push('stats', { who, stat: def.id, field: 'base', delta: st.base - before, why });
+  }
+  if (hasMoney()) for (const m of arr(x.money)) {
+    const who = whoKey(m.who || 'player'); if (!who) continue;
+    const sh = sheetFor(who), before = Number(sh.money) || 0, to = target(m, before); if (to == null) continue;
+    const delta = roundMoney(Math.max(0, to) - before); if (!delta) continue;
+    sh.money = roundMoney(before + delta); push('money', { who, delta, why });
+  }
+  return Object.keys(d).length ? d : null;
+}
 /* reverses a message's changes (used by edit/delete/regenerate in step 6) */
 function undoChanges(d) {
   if (!d) return;

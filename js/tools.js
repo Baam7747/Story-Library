@@ -245,8 +245,14 @@ async function askOOC(text, shown) {
   const recentAsides = P.msgs.slice(-12, -2).filter((m) => m.role === 'ooc' || m.role === 'ooc-reply').map((m) => (m.role === 'ooc' ? 'Player: ' : 'You: ') + m.text).join('\n');
   const turns = assemble(false, '', (recentAsides ? 'Earlier out-of-character notes:\n' + recentAsides + '\n\n' : '') + 'The player asks or says, outside the story:\n' + text).turns;
   try {
-    const res = await sample(turns, { ...modelOpts(P.p.settings.model), cache: false, job: 'ooc', signal: P.ctl.signal, onText: ({ text: t }) => { rm.text = t; paintStream(t); } });
-    rm.text = res.text.replace(/<<<[\s\S]*$/, '').trim(); delete rm.partial;
+    const res = await sample(turns, { ...modelOpts(P.p.settings.model), cache: false, job: 'ooc', signal: P.ctl.signal, onText: ({ text: t }) => { rm.text = t.replace(/<{1,3}(?:[A-Z][\s\S]*)?$/, '').trimEnd(); paintStream(rm.text); } });
+    const [say, rest] = res.text.split(/<<<\s*SET\s*>>>/i);
+    rm.text = say.replace(/<<<[\s\S]*$/, '').trim(); delete rm.partial;
+    if (rest) {
+      const x = safeJson(rest.split('<<<')[0]), d = x && !Array.isArray(x) ? applySets(x, idx) : null;
+      if (d) rm.d = d; else toast('No numbers were changed.', 5000);
+      if (!rm.text) rm.text = d ? 'Done.' : 'I could not make that change.';
+    }
   } catch (e) {
     rm.text = (e?.text || rm.text || '').trim();
     if (e?.code !== 'cancelled') { Diag.error('ooc', e); toast(sampleMsg(e), 6000); }

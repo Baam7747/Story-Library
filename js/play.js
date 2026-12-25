@@ -504,7 +504,7 @@ function buildPrompt(history, cont, extra, ooc) {
   }
   const meta = { system, sections, head, histCount: history.length, histChars: history.reduce((a, m) => a + String(m.text || '').length, 0) };
   if (ooc) {
-    const q = `${live}\n\nOUT OF CHARACTER. Pause the story.\n${ooc}\n\nAnswer as the narrator speaking to the player directly, briefly and plainly. Do not continue the story, and do not write STATUS or CHOICES.`;
+    const q = `${live}\n\nOUT OF CHARACTER. Pause the story.\n${ooc}\n\nAnswer as the narrator speaking to the player directly, briefly and plainly. Do not continue the story, and do not write STATUS or CHOICES.\n\n${setFormat()}`;
     if (turns[turns.length - 1].role === 'user' && turns.length > 1) turns[turns.length - 1].content += '\n\n' + q; else turns.push({ role: 'user', content: q });
     return { turns, ...meta };
   }
@@ -854,7 +854,7 @@ function msgHtml(m, i, isLast) {
   const streaming = isLast && P.busy;
   if (m.role === 'player') return `<div class="msg me" data-i="${abs}">${playerHtml(m.text)}${edited ? `<div class="meta">${edited}</div>` : ''}</div>`;
   if (m.role === 'ooc') return `<div class="msg me ooc" data-i="${abs}"><div class="olab">OOC</div><p>${inlineFmt(m.text)}</p></div>`;
-  if (m.role === 'ooc-reply') return `<div class="msg aside ooc${streaming ? ' live' : ''}" data-i="${abs}"><div class="olab">Narrator · out of character</div><div class="rbody">${m.text ? readerHtml(m.text) : THINK_HTML('Thinking…')}</div></div>`;
+  if (m.role === 'ooc-reply') return `<div class="msg aside ooc${streaming ? ' live' : ''}" data-i="${abs}"><div class="olab">Narrator · out of character</div><div class="rbody">${m.text ? readerHtml(m.text) : THINK_HTML('Thinking…')}</div>${streaming ? '' : changePills(m.d)}</div>`;
   if (m.role !== 'narrator') return `<div class="msg aside" data-i="${abs}"><p>${inlineFmt(m.text)}</p></div>`;
   const cmd = m.cmd ? `<span class="pill s cmdp">${esc(m.cmd)}</span>` : '';
   const sl = stLine(m.st || (isLast ? P.p.status || {} : {}));
