@@ -548,11 +548,17 @@ function modelOpts(id) {
 function sampleMsg(e) {
   const c = e && e.code, who = (e && e.who) || 'Gemini';
   if (c === 'no_key' || c === 'not_granted') return `Add your ${who} API key in Settings → Models first.`;
-  if (c === 'no_credit') return `Your ${who} account is out of credit. Add some on its website, or switch models in Settings → Models.`;
+  if (c === 'no_credit') return `Your ${who} balance or key limit doesn't cover this reply. Check both on its website, or switch models in Settings → Models.`;
+  if (c === 'no_access') return `Your ${who} key works, but it isn't allowed to be used by apps. Turn on "OpenAI-compatible access" for it on the ${who} website.`;
+  if (c === 'privacy') return `Your ${who} privacy settings block this model. Pick another model, or change them on its website.`;
+  if (c === 'free_off') return `Free models aren't available to your ${who} account yet. Check its website, or pick a paid model.`;
+  if (c === 'free_daily') return `${who}'s free models are used up for now. Pick another model, or try again later.`;
+  if (c === 'max_output') return `This ${who} model can't write replies long enough for a story. Pick another in Settings → Models.`;
+  if (c === 'busy') return `${who} can't run this model right now${e.tries ? ` (tried ${e.tries} times)` : ''}. Tap Retry in a minute, or pick another model.`;
   if (c === 'bad_key') return `${who} rejected your API key. Check it in Settings → Models.`;
   if (c === 'bad_model') return `That ${who} model isn't available to your key. Pick another in Settings → Models.`;
   if (c === 'offline') return `Couldn't reach ${who}. Check your internet connection, then tap Retry.`;
-  if (c === 'rate_limited') return e.reason === 'usage_limit' ? "You've hit your Gemini quota. Wait, or add billing in Google AI Studio." : 'Too many requests at once. Wait a moment, then tap Retry.';
+  if (c === 'rate_limited') return e.reason === 'usage_limit' ? "You've hit your Gemini quota. Wait, or add billing in Google AI Studio." : e.who ? `${who} is turning requests away because it's too busy${e.tries ? ` (tried ${e.tries} times)` : ''}. Wait ${e.after > 60 ? 'about ' + Math.ceil(e.after / 60) + ' minutes' : 'a minute'} and tap Retry, or pick another model.` : 'Too many requests at once. Wait a moment, then tap Retry.';
   if (c === 'prompt_too_large') return 'The story context is too big for one request. Open the context viewer to see what is largest.';
   if (c === 'refused') return who === 'Gemini' ? "Gemini's safety filter stopped that reply. Try rephrasing, or lower the filter in Settings → Story." : `${who} declined to write that reply. Try rephrasing, or use another model for this scene.`;
   if (c === 'empty_completion') return 'The narrator returned nothing. Tap Retry.';
@@ -602,7 +608,7 @@ async function narrate(cont = false, extra = '') {
   };
   try {
     const res = await sample(pr.turns, {
-      ...modelOpts(model), system: pr.system, cache: false, signal: P.ctl.signal,
+      ...modelOpts(model), system: pr.system, cache: false, signal: P.ctl.signal, onWait: (w) => { P.wait = w; },
       onText: ({ text }) => {
         nm.text = narrProse(text, true); nm.raw = text;
         paintStream(nm.text);
@@ -628,7 +634,7 @@ async function narrate(cont = false, extra = '') {
     if (!nm.text.trim() && e?.code !== 'cancelled') { /* keep an empty, retryable placeholder */ }
   }
   typerReset();
-  P.busy = false; P.ctl = null; P.dir = ''; P.dirLabel = '';
+  P.busy = false; P.ctl = null; P.wait = null; P.dir = ''; P.dirLabel = '';
   if (P.saving) await P.saving;
   if (!nm.text.trim()) P.msgs.pop();                 // nothing written: drop the empty reply, keep the player's message
   try { await PlayStore.saveBlockOf(idx); await PlayStore.saveMeta(); }
@@ -921,8 +927,10 @@ function sendLook() {
 }
 let paintQ = null;
 /* 'thinking' placeholder with a live seconds counter (P.t0 is set when a reply starts) */
-const THINK_HTML = (label = 'The narrator is thinking…') => `<p class="think">${label} <span class="tsec">${P.t0 ? Math.floor((Date.now() - P.t0) / 1000) : 0}s</span></p>`;
-setInterval(() => { if (!P.busy || !P.t0) return; const s = Math.floor((Date.now() - P.t0) / 1000) + 's'; document.querySelectorAll('.think .tsec').forEach((e) => { e.textContent = s; }); }, 250);
+const THINK_HTML = (label = 'The narrator is thinking…') => `<p class="think"><span class="tlab" data-l="${esc(label)}">${esc(label)}</span> <span class="tsec">${P.t0 ? Math.floor((Date.now() - P.t0) / 1000) : 0}s</span></p>`;
+setInterval(() => { if (!P.busy || !P.t0) return; const s = Math.floor((Date.now() - P.t0) / 1000) + 's'; document.querySelectorAll('.think .tsec').forEach((e) => { e.textContent = s; });
+  const w = P.wait, t = !w ? '' : w.queued ? 'Waiting for a background job to finish…' : `${w.who} is busy. Trying again in ${Math.max(0, Math.ceil((w.until - Date.now()) / 1000))}s…`;
+  document.querySelectorAll('.think .tlab').forEach((e) => { const x = t || e.dataset.l; if (e.textContent !== x) e.textContent = x; }); document.querySelectorAll('.think .tsec').forEach((e) => { e.hidden = !!t; }); }, 250);
 /* Gemini streams in large chunks, so the reply would land in a few big jumps. Reveal it at a steady
    reading pace instead: the shown length eases toward what has arrived, a little faster when far behind. */
 const Typer = { target: '', shown: 0, raf: 0, waiters: [] };

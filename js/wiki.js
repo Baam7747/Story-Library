@@ -156,7 +156,7 @@ async function pump() {
     } catch (e) {
       st.fails = (st.fails || 0) + 1; st.err = e?.code ? sampleMsg(e) : String(e?.message || e).slice(0, 160);
       Diag.error('job.' + job, e);
-      if (st.fails >= 3 || e?.code === 'rate_limited') { pOf(p).settings.jobsOff[job] = true; st.autoPaused = true; toast(`${JOBS[job].label} paused after repeated errors. Turn it back on in Playthrough settings.`, 6000); }
+      if (st.fails >= 3 || e?.reason === 'usage_limit' || e?.code === 'free_daily') { pOf(p).settings.jobsOff[job] = true; st.autoPaused = true; toast(`${JOBS[job].label} paused after repeated errors. Turn it back on in Playthrough settings.`, 6000); }
     }
     try { await putPlay(pOf(p)); } catch (e) { Diag.error('job.save', e); }
   }

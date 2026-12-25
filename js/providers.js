@@ -35,17 +35,65 @@ const PROVIDERS = (() => {
     let j = null; try { j = await r.json(); } catch (_) {}
     const who = LIST[p].name, x = (j && j.error) || j || {};
     const msg = [x.message || (typeof x === 'string' ? x : '') || r.statusText || 'HTTP ' + r.status, x.metadata && typeof x.metadata.raw === 'string' ? x.metadata.raw : ''].filter(Boolean).join(' · ').slice(0, 400);
-    return fail(r.status, msg, who);
+    const ra = r.headers.get('retry-after'), n = Number(ra), at = ra && isNaN(n) ? (Date.parse(ra) - Date.now()) / 1000 : n;
+    return fail(r.status, msg, who, String(x.code || ''), ra && at >= 0 ? Math.ceil(at) : null);
   }
-  function fail(status, msg, who) {
-    const e = (c, extra) => err(c, msg, { who, status, ...(extra || {}) });
+  /* sub: the service's own error code; after: how many seconds it asked us to wait */
+  function fail(status, msg, who, sub = '', after = null) {
+    const e = (c, extra) => err(c, msg, { who, status, sub, after, ...(extra || {}) });
+    if (/compat_scope_required|insufficient_scope/.test(sub)) return e('no_access');
+    if (/privacy_boundary_not_met|meets_privacy/.test(sub)) return e('privacy');
+    if (/free_models_not/.test(sub)) return e('free_off');
+    if (/daily_capacity/.test(sub)) return e('free_daily');
+    if (/max_output_tokens/.test(sub)) return e('max_output');
+    if (/context_too_large|context_refusal/.test(sub)) return e('prompt_too_large');
     if (status === 402 || /credit balance|insufficient (balance|credit|quota|fund)|exceeded your current quota/i.test(msg)) return e('no_credit');
     if (status === 401) return e('bad_key');
     if (status === 403) return /moderat|flagged|policy/i.test(msg) ? e('refused') : e('bad_key');
     if (status === 404) return e('bad_model');
     if (status === 429) return e('rate_limited');
     if (status === 413 || /too long|maximum context|context length|too many tokens/i.test(msg)) return e('prompt_too_large');
+    if (status === 503 || status === 529) return e('busy');
     return e('upstream_error');
+  }
+
+  /* ---------- waiting: free models allow very few requests at once, for the whole account ---------- */
+  const isFree = (full) => { if (/:free$/.test(full)) return true; const x = price(full); return !!x && x.in === 0 && x.out === 0; };
+  const lanes = {};   // free requests to one service go one at a time; story replies go ahead of background jobs
+  function lane(p, first, signal) {
+    const L = lanes[p] = lanes[p] || { busy: false, q: [] };
+    const release = () => { const n = L.q.shift(); if (n) n.go(); else L.busy = false; };
+    if (!L.busy) { L.busy = true; return Promise.resolve(release); }
+    return new Promise((res, rej) => {
+      const w = { first, go: () => { if (signal) signal.removeEventListener('abort', stop); res(release); } };
+      const stop = () => { const i = L.q.indexOf(w); if (i >= 0) L.q.splice(i, 1); rej(err('cancelled', 'Stopped', { text: '' })); };
+      if (signal) { if (signal.aborted) return stop(); signal.addEventListener('abort', stop, { once: true }); }
+      const at = first ? L.q.findIndex((x) => !x.first) : -1; if (at < 0) L.q.push(w); else L.q.splice(at, 0, w);
+    });
+  }
+  function pause(ms, signal) {
+    return new Promise((res, rej) => {
+      const stop = () => { clearTimeout(t); rej(err('cancelled', 'Stopped', { text: '' })); };
+      const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', stop); res(); }, ms);
+      if (signal) { if (signal.aborted) return stop(); signal.addEventListener('abort', stop, { once: true }); }
+    });
+  }
+  const WAITS = [5, 10, 20, 30], LONGEST = 60;   // seconds between tries when a service is busy and doesn't say how long to wait
+  async function call(full, input, opts = {}, json = false) {
+    const { p } = split(full), say = (w) => { if (opts.onWait) opts.onWait(w); };
+    let release = null;
+    try {
+      if (isFree(full)) { if (lanes[p] && lanes[p].busy) say({ queued: true }); release = await lane(p, !json, opts.signal); say(null); }
+      for (let i = 0; ; i++) {
+        try { return await once(full, input, opts, json); }
+        catch (e) {
+          /* only when it was turned away before writing anything, so nothing is ever paid for twice */
+          if (!['rate_limited', 'busy'].includes(e.code) || e.text || i >= WAITS.length || (e.after || 0) > LONGEST) { if (i) e.tries = i + 1; throw e; }
+          const sec = Math.max(1, e.after || WAITS[i]);
+          say({ until: Date.now() + sec * 1000, who: e.who }); await pause(sec * 1000, opts.signal); say(null);
+        }
+      }
+    } finally { say(null); if (release) release(); }
   }
 
   /* ---------- what gets sent ---------- */
@@ -101,17 +149,20 @@ const PROVIDERS = (() => {
   }
 
   /* ---------- one request, streamed ---------- */
+  const room = {};     // models that allow shorter replies than we ask for: the limit that worked
   const learnt = {};   // models that refused a setting: later calls start from the version that worked
-  async function call(full, input, opts = {}, json = false) {
+  async function once(full, input, opts, json) {
     const { p, id } = split(full), who = LIST[p].name, c = conf(p);
     if (!ready(p)) throw err('no_key', 'No key yet.', { who });
     let r, sent, plain = learnt[full] || 0;
     for (;; plain++) {
       sent = body(p, id, input, opts, json, plain);
+      const cap = Math.min(room[full] || Infinity, (entry(full) || {}).mo || Infinity); if (sent.max_tokens > cap) sent.max_tokens = cap;
       try { r = await fetch(base(p) + (LIST[p].kind === 'claude' ? '/messages' : '/chat/completions'), { method: 'POST', signal: opts.signal, headers: headers(p, c.key), body: JSON.stringify(sent) }); }
       catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped', { text: '' }); throw err('offline', `Could not reach ${who}.`, { who }); }
       if (r.ok) { if (plain) learnt[full] = plain; break; }
       const e = await httpError(r, p);
+      if (e.code === 'max_output' && sent.max_tokens > 1024) { room[full] = Math.max(1024, Math.floor(sent.max_tokens / 2)); plain--; continue; }
       if (plain >= 2 || ![400, 404, 422].includes(r.status) || !/reason|think|effort|output_config|response_format|json|stream_options|unsupported|not support|no endpoints/i.test(e.message)) throw e;
     }
     const reader = r.body.getReader(), dec = new TextDecoder();
@@ -120,7 +171,7 @@ const PROVIDERS = (() => {
     const line = (l) => {
       if (!l.startsWith('data:')) return; const d = l.slice(5).trim(); if (!d || d === '[DONE]') return;
       let j; try { j = JSON.parse(d); } catch (_) { return; }
-      if (j.error) throw fail(Number(j.error.code) || 0, String(j.error.message || 'Error').slice(0, 300), who);
+      if (j.error) throw fail(Number(j.error.code) || 0, String(j.error.message || 'Error').slice(0, 300), who, String(j.error.code || ''));
       if (LIST[p].kind === 'claude') {
         if (j.type === 'message_start') u = { ...u, ...((j.message && j.message.usage) || {}) };
         if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') add(j.delta.text);
@@ -211,7 +262,7 @@ const PROVIDERS = (() => {
         const eff = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].filter((q) => (r.supported_efforts || []).includes(q)), low = eff.includes('low') ? 'low' : eff[0];
         const rz = r.supported ? (r.can_disable ? ['none', low || 'none'] : low ? [eff[0], low] : null) : null;
         const nm = m.display_name && /[A-Z]/.test(m.display_name) ? m.display_name : String(m.display_name || id).replace(/(\d) (\d)/g, '$1.$2').replace(/\b[a-z]/g, (q) => q.toUpperCase());
-        return { id: p + ':' + id, label: nm + (/:free$/.test(id) && !/free/i.test(nm) ? ' (free)' : ''), ...(rz ? { rz } : {}),
+        return { id: p + ':' + id, label: nm + (/:free$/.test(id) && !/free/i.test(nm) ? ' (free)' : ''), ...(rz ? { rz } : {}), ...(Number(m.max_output_tokens) > 0 ? { mo: Number(m.max_output_tokens) } : {}),
           ...(i != null && o != null ? { price: { in: i, out: o, ...(hit != null ? { hit } : {}), ...(write != null ? { write } : {}) } } : {}) };
       }
       return { id: p + ':' + id, label: m.display_name || known.get(id) || id };
