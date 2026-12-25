@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.72';
+const APP_VERSION = '1.10.73';
 const view = () => $('#view');
 let route = 'library';
 
@@ -220,10 +220,10 @@ function storySet() {
 const allModels = () => [...PLATFORM.cfg().models.map((m) => ({ ...m, group: 'Google Gemini' })), ...PROVIDERS.models()];
 const modelName = (id) => { if (!id) return ''; const m = allModels().find((x) => x.id === id); return m ? m.label : id.replace(/^\w+:/, ''); };
 /* a typical story reply here: about 40,000 tokens in, three quarters of them reused, 1,500 out */
-function replyCost(id) { const x = PLATFORM.priceOf(id); if (!x || !(x.in || x.out)) return null;
+function replyCost(id) { const x = PLATFORM.priceOf(id); if (x && x.in === 0 && x.out === 0) return 0; if (!x || !(x.in || x.out)) return null;
   const usd = (10000 * x.in + 30000 * x.hit + 1500 * x.out) / 1e6;
   return /claude/.test(id) ? usd * 1.3 + 2500 * x.in / 1e6 : usd; }   // Claude counts about 30% more tokens for the same text and charges extra to store new ones
-const costTxt = (id) => { const c = replyCost(id); return c == null ? '' : c < .001 ? 'under 0.1¢ a reply' : `about ${(c * 100).toFixed(1)}¢ a reply`; };
+const costTxt = (id) => { const c = replyCost(id); return c == null ? '' : c === 0 ? 'free' : c < .001 ? 'under 0.1¢ a reply' : `about ${(c * 100).toFixed(1)}¢ a reply`; };
 function pickModelDlg(title, cur, blank, onPick) {
   const list = allModels(), rx = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
   const w = sheetModal(title, `<input id="mpQ" type="search" placeholder="Search ${list.length} models" autocomplete="off" spellcheck="false" aria-label="Search models"><p class="faint small" style="margin:8px 2px">Costs are rough: a normal reply, with most of the story reused at the discount.</p><div id="mpL"></div>`);
@@ -238,7 +238,7 @@ function pickModelDlg(title, cur, blank, onPick) {
   $('#mpQ', w).oninput = draw; draw();
   $('#mpL', w).onclick = async (e) => {
     const b = e.target.closest('.mprow'); if (!b) return; const id = b.dataset.id; w.remove();
-    const picked = [...new Set([id, ...(PLATFORM.cfg().picked || [])])].filter((x) => x.startsWith('openrouter:')).slice(0, 12);
+    const picked = [...new Set([id, ...(PLATFORM.cfg().picked || [])])].filter((x) => /^(open|anon)router:/.test(x)).slice(0, 12);
     await PLATFORM.saveCfg({ picked }); setModels(PLATFORM.cfg().models); await onPick(id);
   };
 }

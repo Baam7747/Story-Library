@@ -10,6 +10,7 @@ const PROVIDERS = (() => {
   const err = (code, message, extra) => Object.assign(new Error(message || code), { code }, extra || {});
   const LIST = {
     openrouter: { name: 'OpenRouter', kind: 'openai', url: 'https://openrouter.ai/api/v1', site: 'openrouter.ai/keys', about: 'One key for hundreds of models: Claude, GPT, Grok, DeepSeek, Gemini and more. You add credit first and pay per use.' },
+    anonrouter: { name: 'AnonRouter', kind: 'openai', url: 'https://api.anonrouter.ai/v1', site: 'anonrouter.ai', about: 'One prepaid key for hundreds of models, with no prompt logs. The key needs OpenAI-compatible access, which new keys have by default. Models marked Free may let their host keep your text.' },
     claude: { name: 'Claude', kind: 'claude', url: 'https://api.anthropic.com/v1', site: 'platform.claude.com', about: "Anthropic's own API. It's billed separately from a Claude subscription." },
     deepseek: { name: 'DeepSeek', kind: 'openai', url: 'https://api.deepseek.com', site: 'platform.deepseek.com', about: "DeepSeek's own API. Very low prices, which double during its peak hours." },
     custom: { name: 'Other service', kind: 'openai', url: '', site: '', about: 'Any service that uses the OpenAI format and allows calls from web apps.' }
@@ -22,7 +23,7 @@ const PROVIDERS = (() => {
     ],
     deepseek: [['deepseek-v4-pro', 'DeepSeek V4 Pro', { in: .66, out: 1.98, hit: .022 }], ['deepseek-flash', 'DeepSeek Flash', { in: .15, out: .6, hit: .003 }]]
   };
-  const split = (id) => { const m = String(id || '').match(/^(openrouter|claude|deepseek|custom):(.+)$/); return m ? { p: m[1], id: m[2] } : null; };
+  const split = (id) => { const m = String(id || '').match(/^(openrouter|anonrouter|claude|deepseek|custom):(.+)$/); return m ? { p: m[1], id: m[2] } : null; };
   const conf = (p) => ((PLATFORM.cfg().prov || {})[p]) || {};
   const base = (p) => (p === 'custom' ? String(conf(p).url || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '') : LIST[p].url);
   const ready = (p) => (p === 'custom' ? !!conf(p).url : !!conf(p).key);
@@ -79,8 +80,14 @@ const PROVIDERS = (() => {
     }
     const cc = p === 'openrouter' && sys && /^(anthropic|~anthropic)\//.test(model), m = cc ? marked(sys, turns) : { sys, turns };
     const b = { model, stream: true, messages: [...(sys ? [{ role: 'system', content: m.sys }] : []), ...m.turns] };
-    if (p === 'custom') { if (plain < 2) b.stream_options = { include_usage: true }; return b; }
+    if (p === 'custom') { if (plain < 2) { b.stream_options = { include_usage: true }; b.max_tokens = max; } return b; }
     b.max_tokens = max;
+    if (p === 'anonrouter') {   // it sets credit aside for the whole output limit before each request, so keep that modest
+      b.max_tokens = json ? 16384 : 8192; b.stream_options = { include_usage: true };
+      const rz = (entry('anonrouter:' + model) || {}).rz;   // 0 = never thinks, 1 = can't be turned off, 2 = can be
+      if (rz !== 0 && think !== 'default' && plain < 2) b.reasoning_effort = think === 'low' || rz === 1 || plain === 1 ? 'low' : 'none';
+      return b;
+    }
     if (p === 'deepseek') {
       b.stream_options = { include_usage: true };
       if (plain < 2) { if (think === 'low') b.reasoning_effort = 'low'; else if (think !== 'default') b.thinking = { type: 'disabled' }; }
@@ -148,7 +155,7 @@ const PROVIDERS = (() => {
       return { promptTokenCount: (u.input_tokens || 0) + hit + w, cachedContentTokenCount: hit, cacheWriteTokenCount: w, candidatesTokenCount: u.output_tokens || 0, at: Date.now() };
     }
     const d = u.prompt_tokens_details || {};
-    const out = { promptTokenCount: u.prompt_tokens || 0, cachedContentTokenCount: d.cached_tokens || u.prompt_cache_hit_tokens || 0, candidatesTokenCount: u.completion_tokens || 0, at: Date.now() };
+    const out = { promptTokenCount: u.prompt_tokens || 0, cachedContentTokenCount: d.cached_tokens || u.prompt_cache_hit_tokens || 0, cacheWriteTokenCount: d.cache_write_tokens || 0, candidatesTokenCount: u.completion_tokens || 0, at: Date.now() };
     if (typeof u.cost === 'number') out.usd = u.cost;   // OpenRouter reports the real charge
     return out;
   }
@@ -162,7 +169,7 @@ const PROVIDERS = (() => {
     let x = (k && k[2]) || (e && e.price) || null; if (!x) return null;
     if (x.over && inTokens > x.over[0]) x = x.over[1];
     const mul = s.p === 'deepseek' && peak(at) ? 2 : 1;
-    return { in: x.in * mul, out: x.out * mul, hit: (x.hit ?? x.in) * mul, write: s.p === 'claude' ? x.in * 2 : x.in * mul };
+    return { in: x.in * mul, out: x.out * mul, hit: (x.hit ?? x.in) * mul, write: s.p === 'claude' ? x.in * 2 : (x.write ?? x.in) * mul };
   }
   function cost(full, u) {
     if (!u) return null;
@@ -181,7 +188,13 @@ const PROVIDERS = (() => {
       if (!r.ok) throw await httpError(r, p); return r.json();
     };
     if (p === 'openrouter') await get('/key');   // the model list is public, so check the key by itself
-    const j = await get(LIST[p].kind === 'claude' ? '/models?limit=100' : '/models');
+    let j;
+    try { j = await get(LIST[p].kind === 'claude' ? '/models?limit=100' : '/models'); }
+    catch (e) {
+      if (p !== 'anonrouter' || !(e.code === 'offline' || e.code === 'bad_model')) throw e;
+      const r = await fetch('https://control.anonrouter.ai/v1/models', { headers: headers(p, c.key) }).catch(() => { throw e; });
+      if (!r.ok) throw await httpError(r, p); j = await r.json();
+    }
     const known = new Map((KNOWN[p] || []).map(([id, label]) => [id, label]));
     const n = (v) => +(Number(v) * 1e6).toFixed(4);
     const out = (j.data || j.models || []).map((m) => {
@@ -190,6 +203,13 @@ const PROVIDERS = (() => {
         const o = (m.architecture && m.architecture.output_modalities) || ['text'], x = m.pricing || {};
         if (!o.includes('text') || o.length > 1 || (m.context_length && m.context_length < 60000) || Number(x.prompt) < 0) return null;
         return { id: p + ':' + id, label: m.name || id, price: { in: n(x.prompt || 0), out: n(x.completion || 0), ...(x.input_cache_read != null ? { hit: n(x.input_cache_read) } : {}) } };
+      }
+      if (p === 'anonrouter') {
+        const x = m.pricing || {}, rate = (rx) => { const k = Object.keys(x).find((q) => rx.test(q) && /million/.test(q)); return k && x[k] != null ? Number(x[k]) : null; };
+        if ((m.model_type && m.model_type !== 'text') || (m.context_window && m.context_window < 60000) || m.enabled === false) return null;
+        const i = rate(/^input_usd/), o = rate(/^output_usd/), hit = rate(/cache.*read|cached/), write = rate(/cache.*(write|creat)/), r = m.reasoning || {};
+        return { id: p + ':' + id, label: (m.display_name || id) + (/:free$/.test(id) && !/free/i.test(m.display_name || '') ? ' (free)' : ''), rz: r.supported === false ? 0 : r.always_on || r.can_disable === false ? 1 : r.supported ? 2 : undefined,
+          ...(i != null && o != null ? { price: { in: i, out: o, ...(hit != null ? { hit } : {}), ...(write != null ? { write } : {}) } } : {}) };
       }
       return { id: p + ':' + id, label: m.display_name || known.get(id) || id };
     }).filter(Boolean);
