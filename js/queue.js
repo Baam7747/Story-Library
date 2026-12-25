@@ -252,6 +252,17 @@ function checkMatch(it) {
   return m;
 }
 async function applyQueued(it) {
+  if (it.op === 'multi') {   // several changes on one card, undone together
+    const n = Undo.stack.length; snapshot('Claude change'); const s = Undo.stack[Undo.stack.length - 1];
+    for (const x of it.steps || []) await applyQueued({ ...x, play: it.play });
+    Undo.stack.splice(Math.min(n, Undo.stack.lastIndexOf(s)) + 1); return;
+  }
+  if (it.op === 'checks') {   // drop wrong corrections from the continuity checker: {drop: [part of the text]}
+    snapshot('Claude change'); const c = P.p.continuity = P.p.continuity || { issues: [], corrections: [] };
+    const bad = (t) => (it.drop || []).some((d) => d && String(t || '').includes(d));
+    c.corrections = arrU(c.corrections).filter((x) => !bad(x)); c.issues = arrU(c.issues).filter((x) => !bad(x.problem) && !bad(x.fix));
+    await PlayStore.saveMeta(); return;
+  }
   if (it.op === 'review-lines') return reviewLines(it);
   if (it.op === 'delete-from' || it.op === 'delete-one' || it.op === 'edit') { await loadUntil(it.at); checkMatch(it); }
   if (it.op === 'delete-from' || it.op === 'delete-one') { snapshot('Claude change'); await applyDelete(it.at, it.op === 'delete-one' ? 'one' : 'from'); return; }
@@ -301,11 +312,12 @@ async function applyQueued(it) {
     for (const k of ['side', 'places', 'log', 'menu']) for (const x of arrU(w[k])) x.text = fix(x.text);
     const mem = memOf(p); for (const x of [...mem.chapters, ...mem.arcs]) if (x && x.text) x.text = fix(x.text);
     if (mem.saga && mem.saga.text) mem.saga.text = fix(mem.saga.text); else if (typeof mem.saga === 'string') mem.saga = fix(mem.saga);
+    if (it.banks) for (const c of P.story.cast) { const b = await bankOf(p, c.id), was = n; for (const m of b.play) m.text = fix(m.text); if (n !== was) await saveBank(p, c.id); }
     const at = (it.msgs || []).map(Number).filter((i) => i >= 0 && i < (p.msgCount || 0));
     if (at.length) { await loadUntil(Math.min(...at)); for (const i of at) { const m = msgAt(i); if (!m) continue; const t = fix(m.text); if (t !== m.text) { m.text = t; m.edited = Date.now(); await PlayStore.saveBlockOf(i); } } }
     await PlayStore.saveMeta(); toast(`Updated ${n} spot${n === 1 ? '' : 's'}`); return;
   }
-  if (it.op === 'canon') { snapshot('Claude change'); (P.p.canon = P.p.canon || []).push({ id: uid('c'), text: String(it.text || ''), from: null }); await PlayStore.saveMeta(); return; }
+  if (it.op === 'canon') { snapshot('Claude change'); (P.p.canon = P.p.canon || []).push({ id: uid('c'), text: String(it.text || ''), from: null, ...(it.ooc ? { ooc: true } : {}) }); await PlayStore.saveMeta(); return; }
   throw new Error('Unknown change type: ' + it.op);
 }
 

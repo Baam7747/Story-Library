@@ -248,12 +248,18 @@ ${turnsText(Math.max(0, total() - 16), total() - 1, 40000)}`);
   async continuity(p, { kw } = {}) {
     const from = Math.max(p.lastAudit || 0, total() - 16), to = total() - 1;
     const canon = [...arrU(p.canon).map((c) => c.text), ...P.story.keywords.filter((k) => k.always).map((k) => k.body)].join('\n');
-    const r = await jj(p, 'continuity', `You are the continuity checker for ${storyLine(p)}. Compare the RECENT TURNS with the LOCKED CANON and the WIKI. List real contradictions only (a wrong name, rank, date, relationship, injury, item, who knows what, a fact that conflicts with canon). Ignore style.
+    const r = await jj(p, 'continuity', `You are the continuity checker for ${storyLine(p)}. Compare the RECENT TURNS with the LOCKED CANON, the CHARACTERS, the PLAYER'S SHEET and the WIKI. The story moves on: canon records what was true when it was written, so a rank, possession, injury or relationship that changed later in the story is not a contradiction, and the sheet's plates, items and newer events win over an older fact. When you can't tell which is right, don't list it. List real contradictions only (a wrong name, rank, date, relationship, injury, item, who knows what, a fact that conflicts with canon). Ignore style.
 Return JSON: {"issues":[{"msg":12,"problem":"what is wrong","fix":"what is actually true"}],"corrections":["short rule the narrator must follow from now on"]${kw ? ',"suggest":[{"keys":["keyword","alias"],"body":"2-4 sentences of background","why":"one line"}]' : ''}}
 At most 5 corrections, only for issues that could happen again. Empty arrays when everything is consistent.
 ${kw ? `suggest = up to 3 NEW Keyword Book entries: background worth reminding the narrator of whenever a keyword comes up (a place, a group, a rule, an object, a recurring event). Skip anything these entries already cover: ${P.story.keywords.map((k) => arrU(k.keys).join('/')).join('; ') || 'none'}\n` : ''}
 LOCKED CANON:
 ${canon || '(none)'}
+
+PLAYER'S SHEET (current):
+${sheetText(sheetFor('player')) || '(none)'}
+
+CHARACTERS (how they look; this is correct):
+${P.story.cast.filter((c) => c.appearance && hasMet(p, c)).map((c) => `${c.name}: ${c.appearance}`).join('\n') || '(none)'}
 
 WIKI:
 ${wikiCompact(p)}
