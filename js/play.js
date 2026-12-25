@@ -616,6 +616,7 @@ async function narrate(cont = false, extra = '') {
         if (Date.now() - lastSave > 2500) persistPartial();
       }
     });
+    nm.model = res.model || model;   // the model that really wrote it, not "Default"
     const cost = PLATFORM.costOf(res.model || model, res.usage); if (cost) nm.cost = cost;
     const { prose, status, choices } = parseReply(res.text);
     await typerDrain();   // let the reveal finish before the final render
@@ -1026,10 +1027,10 @@ function cloudLine() {
 const cents = (usd) => (usd * 100).toFixed(usd < .1 ? 1 : 0) + '¢';
 /* what the last reply cost, and the average of the last ten */
 function costLine() {
-  const cs = P.msgs.filter((m) => m.cost).slice(-10).map((m) => m.cost); if (!cs.length) return '';
+  const paid = P.msgs.filter((m) => m.cost), by = paid.length ? paid[paid.length - 1].model : '', cs = paid.filter((m) => m.model === by).slice(-10).map((m) => m.cost); if (!cs.length) return '';   // the average covers one model only
   const c = cs[cs.length - 1], avg = cs.reduce((a, x) => a + x.usd, 0) / cs.length;
   const bs = P.msgs.filter((m) => m.cost && m.cost.bg != null).slice(-20).map((m) => m.cost.bg), bg = bs.reduce((a, x) => a + x, 0) / (bs.length || 1);
-  return `<div class="cline cost"><span class="grow">Last reply <b>${cents(c.usd)}</b> · ${Math.round(100 * c.hit / (c.in || 1))}% cached${cs.length > 2 ? ` · average <b>${cents(avg)}</b>` : ''}${bs.length > 7 ? `<br>With background work: about <b>${cents(avg + bg)}</b> a turn` : ''}</span></div>`;
+  return `<div class="cline cost"><span class="grow">Last reply${by && by !== 'default' ? ' (' + esc(modelName(by)) + ')' : ''} <b>${c.usd ? cents(c.usd) : 'free'}</b> · ${Math.round(100 * c.hit / (c.in || 1))}% cached${cs.length > 2 ? ` · average <b>${cents(avg)}</b>` : ''}${bs.length > 7 ? `<br>With background work: about <b>${cents(avg + bg)}</b> a turn` : ''}</span></div>`;
 }
 async function playMenu() {
   const w = document.createElement('div'); w.className = 'modal';

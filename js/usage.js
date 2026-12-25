@@ -1,7 +1,8 @@
 'use strict';
 /* ---------- cost log ----------
    One line per finished Gemini request, one record per day ("usage-2026-12-24"), so it travels with the cloud save.
-   t time · k what it was for · p playthrough · m model · i tokens in · h of those cached · o tokens out · c cost in US$ · w why nothing was cached */
+   t time · k what it was for · p playthrough · m model · i tokens in · h of those cached · o tokens out · c cost in US$ · w why nothing was cached
+   n which message it was for (background jobs: the newest message then) · u 1 = the service lists no price, so c is 0 */
 const Usage = (() => {
   const KEEP_DAYS = 180;
   const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -19,10 +20,12 @@ const Usage = (() => {
     if (prev.turns.slice(0, -1).some((h, i) => now.turns[i] !== h)) return 'history';
     return 'google';
   }
-  function add(kind, model, cost, body) {
-    if (!cost) return;
+  function add(kind, model, cost, body, usage) {
+    if (!cost) { if (!usage) return; cost = { usd: 0, in: usage.promptTokenCount || 0, hit: usage.cachedContentTokenCount || 0, out: (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0), unknown: true }; }
     const play = (typeof P !== 'undefined' && P.p && P.p.id) || '', t = Date.now();
     const e = { t, k: kind, p: play, m: model, i: cost.in, h: cost.hit, o: cost.out, c: +cost.usd.toFixed(6) };
+    if (play && P.msgs) e.n = P.base + P.msgs.length;
+    if (cost.unknown) e.u = 1;
     if (kind === 'reply' && body) { const s = shape(body, model, play); if (!cost.hit) e.w = why(s, last); last = s; }
     q = q.then(async () => { const key = 'usage-' + day(t); const rows = (await Store.get(key)) || []; rows.push(e); await Store.put(key, rows); await index(key); }).catch((x) => Diag.error('usage', x));
   }
@@ -42,14 +45,45 @@ const Usage = (() => {
   const KIND = { reply: 'Story reply', archivist: 'Archivist', continuity: 'Continuity check', keywords: 'Keyword ideas', recall: 'Memory picks', chapter: 'Chapter summary', arc: 'Arc summary', saga: 'Story so far', titles: 'Day title', reflection: 'Reflections', stats: 'Stats', choices: 'Suggestions', ooc: 'Out-of-character answer', other: 'Other' };
   const WHY = { first: 'first message since opening the app', break: 'after a break', model: 'the model changed', memory: 'story memory was updated', history: 'an earlier message changed', google: "the AI service didn't use its cache" };
   const money = (v) => v >= 1 ? '$' + v.toFixed(2) : cents(v);
-  async function open() {
-    const ds = await days();
-    const rows = ds.flatMap((d) => d.rows).sort((a, b) => b.t - a.t).slice(0, 40);
-    sheetModal('Cost log', ds.length ? `<div class="list">${ds.map((d) => { const s = sum(d.rows); return `<div class="item"><div class="row"><b class="grow">${esc(new Date(d.day + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))}</b><b>${money(s.total)}</b></div>
-      <div class="muted small">${s.n} ${s.n === 1 ? 'reply' : 'replies'}${s.n ? ` · ${cents(s.avg)} each · ${Math.round(100 * s.hit)}% cached${s.miss ? ` · ${s.miss} not cached` : ''}` : ''} · background ${money(s.bg)}</div></div>`; }).join('')}</div>
-      <div class="sh" style="margin-top:18px">Latest requests</div>
-      ${rows.map((x) => `<div class="urow"><div class="row"><span class="grow">${esc(KIND[x.k] || x.k)}</span><b>${cents(x.c)}</b></div><div class="faint small">${esc(new Date(x.t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${x.i.toLocaleString()} in · ${x.h ? Math.round(100 * x.h / (x.i || 1)) + '% cached · ' : x.k === 'reply' ? 'not cached' + (x.w ? ': ' + WHY[x.w] : '') + ' · ' : ''}${x.o.toLocaleString()} out</div></div>`).join('')}
-      <p class="faint small">Estimates from the token counts each AI service reports. The log is part of your cloud save and keeps ${KEEP_DAYS} days.</p>` : '<p class="muted">Nothing logged yet. It fills in as you play.</p>', null);
+  const amount = (v) => !v ? 'free' : v < .001 ? (v * 100).toFixed(2) + '¢' : money(v);
+  const service = (id) => { const x = PROVIDERS.split(id); return x ? PROVIDERS.LIST[x.p].name : 'Google Gemini'; };
+  const price = (rows) => { const c = rows.reduce((a, x) => a + x.c, 0), un = rows.some((x) => x.u); return un ? (c ? amount(c) + ' + unknown' : 'price not known') : amount(c); };
+  /* one line per model, dearest first */
+  function byModel(rows) {
+    const g = {}; for (const x of rows) (g[x.m] = g[x.m] || []).push(x);
+    return Object.entries(g).map(([m, r]) => ({ m, rows: r, ...sum(r) })).sort((a, b) => b.total - a.total || b.rows.length - a.rows.length);
   }
-  return { add, days, sum, open };
+  const RANGE = [[1, 'Today'], [7, '7 days'], [30, '30 days'], [KEEP_DAYS, 'All']];
+  let range = 30;
+  async function open() {
+    const all = await days(KEEP_DAYS + 1), names = {};
+    if (typeof Lib !== 'undefined' && Lib.index) for (const p of Lib.index.plays || []) names[p.id] = p.name;
+    let only = '', more = 40;
+    const w = sheetModal('Cost log', all.length ? '<div id="ulog"></div>' : '<p class="muted">Nothing logged yet. It fills in as you play.</p>', null);
+    if (!all.length) return;
+    const el = w.querySelector('#ulog');
+    const draw = () => {
+      const from = day(Date.now() - (range - 1) * 864e5), ds = all.filter((d) => d.day >= from), rows = ds.flatMap((d) => d.rows), ms = byModel(rows);
+      if (only && !ms.some((x) => x.m === only)) only = '';
+      const list = rows.filter((x) => !only || x.m === only).sort((a, b) => b.t - a.t), shown = ds.map((d) => ({ day: d.day, rows: d.rows.filter((x) => !only || x.m === only) })).filter((d) => d.rows.length);
+      el.innerHTML = `<div class="seg">${RANGE.map(([n, l]) => `<button class="${n === range ? 'on' : ''}" data-r="${n}"><b>${l}</b></button>`).join('')}</div>
+      <div class="sh" style="margin-top:18px">Spent on each model</div>
+      ${ms.length ? ms.map((x) => `<button class="mprow${x.m === only ? ' on' : ''}" data-mm="${esc(x.m)}" aria-pressed="${x.m === only}"><span style="flex:1;min-width:0"><b>${esc(modelName(x.m))}</b><br><span class="faint small">${esc(service(x.m))} · ${x.n} ${x.n === 1 ? 'reply' : 'replies'}${x.n && x.total ? `, ${amount(x.avg)} each` : ''}${x.rows.length > x.n ? ` · ${x.rows.length - x.n} background${x.bg ? ', ' + amount(x.bg) : ''}` : ''}</span></span><b>${price(x.rows)}</b></button>`).join('')
+        + `<div class="row" style="padding:8px 14px"><span class="grow muted">Total</span><b>${price(rows)}</b></div><p class="faint small" style="margin:0 2px">${only ? 'Showing this model only. Tap it again to show all.' : 'Tap a model to see only its messages.'}</p>` : '<p class="muted">Nothing in this period.</p>'}
+      ${shown.length ? `<div class="sh" style="margin-top:18px">By day</div><div class="list">${shown.slice(0, 14).map((d) => { const s = sum(d.rows); return `<div class="item"><div class="row"><b class="grow">${esc(new Date(d.day + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }))}</b><b>${price(d.rows)}</b></div>
+        <div class="muted small">${s.n} ${s.n === 1 ? 'reply' : 'replies'}${s.n ? ` · ${amount(s.avg)} each · ${Math.round(100 * s.hit)}% cached${s.miss ? ` · ${s.miss} not cached` : ''}` : ''}${d.rows.length > s.n ? ' · background ' + amount(s.bg) : ''}</div></div>`; }).join('')}</div>
+      <div class="sh" style="margin-top:18px">Requests</div>` : ''}
+      ${list.slice(0, more).map((x) => `<div class="urow"><div class="row"><span class="grow">${esc(KIND[x.k] || x.k)}${x.n && x.k === 'reply' ? ` · message ${x.n}` : ''}</span><b>${price([x])}</b></div><div class="small"><b>${esc(modelName(x.m))}</b> <span class="faint">· ${esc(service(x.m))}</span></div>
+        <div class="faint small">${names[x.p] ? esc(names[x.p]) + ' · ' : ''}${esc(new Date(x.t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${x.i.toLocaleString()} in · ${x.h ? Math.round(100 * x.h / (x.i || 1)) + '% cached · ' : x.k === 'reply' ? 'not cached' + (x.w ? ': ' + WHY[x.w] : '') + ' · ' : ''}${x.o.toLocaleString()} out</div></div>`).join('')}
+      ${list.length > more ? `<button class="btn ghost block" data-more style="margin-top:10px">Show more (${list.length - more})</button>` : ''}
+      <p class="faint small">Estimates from the token counts each AI service reports. The log is part of your cloud save and keeps ${KEEP_DAYS} days.</p>`;
+    };
+    el.onclick = (e) => {
+      const r = e.target.closest('[data-r]'), m = e.target.closest('[data-mm]');
+      if (r) range = Number(r.dataset.r); else if (m) only = only === m.dataset.mm ? '' : m.dataset.mm; else if (e.target.closest('[data-more]')) more += 100; else return;
+      if (r || m) more = 40; draw();
+    };
+    draw();
+  }
+  return { add, days, sum, byModel, open };
 })();

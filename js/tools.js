@@ -59,7 +59,8 @@ function toolsHtml(m, abs) {
     items.push(b('canon', ICON.key, locked ? 'Canon ✓' : 'Lock as canon'));
   }
   if (abs > 0) items.push(b('del', ICON.trash, 'Delete', 'bad'));
-  return `<div class="tools">${items.join('')}</div>`;
+  const by = m.role === 'narrator' && m.model && m.model !== 'default' ? `<span class="faint small" style="flex:1 1 100%;padding:2px">Written by ${esc(modelName(m.model))}${m.cost ? ' · ' + (m.cost.usd ? cents(m.cost.usd) : 'free') : ''}</span>` : '';
+  return `<div class="tools" style="flex-wrap:wrap">${items.join('')}${by}</div>`;
 }
 function toggleTools(el) {
   const abs = +el.dataset.i;

@@ -161,7 +161,7 @@ const PLATFORM = (() => {
     if (PROVIDERS.split(model)) {
       const res = await PROVIDERS.call(model, input, { ...opts, session: (typeof P !== 'undefined' && P.p && P.p.id) || '' }, false);
       lastUsage = { model, usage: res.usage, at: Date.now(), usd: track(model, res.usage) };
-      if (typeof Usage !== 'undefined') Usage.add(opts.job || 'reply', model, costOf(model, res.usage), res.sent);
+      if (typeof Usage !== 'undefined') Usage.add(opts.job || 'reply', model, costOf(model, res.usage), res.sent, res.usage);
       delete res.sent; return res;
     }
     if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
@@ -210,7 +210,7 @@ const PLATFORM = (() => {
     finish(reason, feedback, text);
     if (!text.trim()) throw err('empty_completion', 'Gemini returned nothing.');
     lastUsage = { model, usage, at: Date.now(), usd: track(model, usage) };
-    if (typeof Usage !== 'undefined') Usage.add(opts.job || 'reply', model, costOf(model, usage), sent);
+    if (typeof Usage !== 'undefined') Usage.add(opts.job || 'reply', model, costOf(model, usage), sent, usage);
     return { text, truncated: reason === 'MAX_TOKENS', stop_reason: reason, model, usage };
   }
   /* JSON from a model: strips code fences and stray text around an object or array */
@@ -228,7 +228,7 @@ const PLATFORM = (() => {
     if (PROVIDERS.split(model)) {
       const res = await PROVIDERS.call(model, input, opts, true);
       bgUsd += track(model, res.usage) || 0;
-      if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, res.usage));
+      if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, res.usage), null, res.usage);
       const parsed = parseJsonLoose(res.text); if (parsed !== undefined) return parsed;
       if (!opts._retried) return sample.json(input, { ...opts, _retried: true });
       throw err('bad_json', res.truncated ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.');
@@ -251,7 +251,7 @@ const PLATFORM = (() => {
     }
     const j = await r.json();
     bgUsd += track(model, j.usageMetadata) || 0;
-    if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, j.usageMetadata));
+    if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, j.usageMetadata), null, j.usageMetadata);
     const c = j.candidates && j.candidates[0];
     const text = partsText(c);
     const reason = c && c.finishReason;
