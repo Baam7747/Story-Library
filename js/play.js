@@ -478,7 +478,7 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Notes from the player (said out of character; true and in force from now on, over the plot, guideline and direction where they differ; never quote them)', (p.canon || []).filter((c) => c.ooc).map((c) => '- ' + c.text).join('\n')],
     [`${me?.name || 'The player character'}'s goals (open; push one forward when the scene allows, never force or resolve one off-screen)`, goalsText(p)],
     ['Direction (narrator only, never shown)', s.direction],
-    ['User note from the player (standing instructions: follow them in every reply; they win over the guideline, plot, direction and default style where they differ; never mention or quote them)', p.settings.standingRule],
+    ['User note from the player (standing instructions: follow them in every reply; they win over the guideline, plot, direction and default style where they differ; never mention or quote them)', p.settings.noteOn === false ? '' : p.settings.standingRule],
     ['Guidance from the player for this reply', p.settings.guidance],
     ['The player asked, out of character, for this in the next scene (make it happen; never quote it)', nextWishes()],
     ['The player\'s command for this reply (follow it; never mention or quote it)', P.dir || ''],
@@ -1029,7 +1029,7 @@ async function playMenu() {
     <button class="btn block" data-m="rel">${ICON.heart} Relationships</button>
     <button class="btn block" data-m="sheet">${ICON.user} My sheet</button>
     <button class="btn block" data-m="goals">✓ Goals${openGoals(P.p).length ? ` (${openGoals(P.p).length})` : ''}</button>
-    <button class="btn block full" data-m="note">${ICON.edit} User note${(P.p.settings.standingRule || '').trim() ? ' · on' : ''}</button>
+    <button class="btn block full" data-m="note">${ICON.edit} User note${(P.p.settings.standingRule || '').trim() ? (P.p.settings.noteOn === false ? ' · off' : ' · on') : ''}</button>
     <h4>Memory</h4>
     <button class="btn block" data-m="mem">${ICON.brain} Memory</button>
     <button class="btn block" data-m="canon">${ICON.key} Canon</button>

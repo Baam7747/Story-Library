@@ -174,11 +174,16 @@ function openUserNote() {
   const listHtml = () => { const o = L().filter((c) => c.ooc);
     return o.length ? `<h4 class="nth">Noted from your OOC messages</h4><div class="list">${o.map((c) => `<div class="item"><div class="pre small">${esc(c.text)}</div>
       <div class="row end" style="margin-top:8px"><button class="btn ghost sm" data-n="edit" data-id="${esc(c.id)}">Edit</button><button class="btn ghost sm" data-n="rm" data-id="${esc(c.id)}">Remove</button></div></div>`).join('')}</div>` : ''; };
+  const on = () => p.settings.noteOn !== false;
   const w = sheetModal('User note', `<p class="muted small" style="margin:0 0 10px">Tell the narrator how to run this story. It follows this in every reply until you change it.</p>
+    <label class="toggle" style="margin:0 0 12px"><span class="grow" id="unState"></span><input type="checkbox" id="unOn" ${on() ? 'checked' : ''} aria-label="Use this note"><span class="sw"></span></label>
     <textarea id="unote" rows="9" maxlength="${NOTE_MAX}" aria-label="User note" placeholder="e.g. Keep the war moving and skip new mysteries.&#10;Let characters tease each other more.&#10;Don't write dialogue for me.">${esc(p.settings.standingRule || '')}</textarea>
     <div class="row"><span class="faint small grow" id="unSaved"></span><span class="faint small" id="unCount"></span></div>
     <div id="unList">${listHtml()}</div>`);
   const ta = $('#unote', w), saved = $('#unSaved', w), count = () => { $('#unCount', w).textContent = `${ta.value.length} / ${NOTE_MAX}`; };
+  const paint = () => { $('#unState', w).textContent = on() ? 'On: sent with every reply' : 'Off: kept here, not sent'; ta.classList.toggle('dim', !on()); };
+  $('#unOn', w).onchange = async (e) => { p.settings.noteOn = e.target.checked; paint(); await putPlay(p); };
+  paint();
   let t = null;
   const save = async () => { clearTimeout(t); t = null; p.settings.standingRule = ta.value.trim(); await putPlay(p); saved.textContent = 'Saved'; };
   ta.addEventListener('input', () => { count(); saved.textContent = ''; clearTimeout(t); t = setTimeout(save, 600); });
