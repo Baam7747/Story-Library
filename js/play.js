@@ -478,7 +478,7 @@ function buildPrompt(history, cont, extra, ooc) {
     ['Notes from the player (said out of character; true and in force from now on, over the plot, guideline and direction where they differ; never quote them)', (p.canon || []).filter((c) => c.ooc).map((c) => '- ' + c.text).join('\n')],
     [`${me?.name || 'The player character'}'s goals (open; push one forward when the scene allows, never force or resolve one off-screen)`, goalsText(p)],
     ['Direction (narrator only, never shown)', s.direction],
-    ['Standing rule from the player', p.settings.standingRule],
+    ['User note from the player (standing instructions: follow them in every reply; they win over the guideline, plot, direction and default style where they differ; never mention or quote them)', p.settings.standingRule],
     ['Guidance from the player for this reply', p.settings.guidance],
     ['The player asked, out of character, for this in the next scene (make it happen; never quote it)', nextWishes()],
     ['The player\'s command for this reply (follow it; never mention or quote it)', P.dir || ''],
@@ -487,7 +487,7 @@ function buildPrompt(history, cont, extra, ooc) {
   /* Gemini: the parts that rarely change go in the system instruction and the history follows unchanged,
      so Google's automatic caching can reuse that prefix turn after turn (cached tokens cost far less).
      The parts that change every turn ride along with the latest message instead. */
-  const STATIC = new Set(['Basic rules', 'Output format', 'Narrator rules', 'Plot', 'Guideline', 'Direction (narrator only, never shown)', 'Standing rule from the player']);
+  const STATIC = new Set(['Basic rules', 'Output format', 'Narrator rules', 'Plot', 'Guideline', 'Direction (narrator only, never shown)']);
   /* these change only now and then (a new chapter, a new canon fact), so they sit at the end of the cached part */
   const SLOW = ['Location pictures', 'Keyword Book (background', 'Locked canon', 'Story so far (oldest events)', 'Earlier arcs', 'Recent chapters'];
   const isSlow = (h) => SLOW.some((x) => h.startsWith(x));
@@ -1029,6 +1029,7 @@ async function playMenu() {
     <button class="btn block" data-m="rel">${ICON.heart} Relationships</button>
     <button class="btn block" data-m="sheet">${ICON.user} My sheet</button>
     <button class="btn block" data-m="goals">✓ Goals${openGoals(P.p).length ? ` (${openGoals(P.p).length})` : ''}</button>
+    <button class="btn block full" data-m="note">${ICON.edit} User note${(P.p.settings.standingRule || '').trim() ? ' · on' : ''}</button>
     <h4>Memory</h4>
     <button class="btn block" data-m="mem">${ICON.brain} Memory</button>
     <button class="btn block" data-m="canon">${ICON.key} Canon</button>
@@ -1049,6 +1050,7 @@ async function playMenu() {
     if (m === 'set') openPlaySettings();
     if (m === 'undo') undoLast();
     if (m === 'canon') openCanon();
+    if (m === 'note') openUserNote();
     if (m === 'goals') openGoals_();
     if (m === 'mem') openMemory();
     if (m === 'wiki') openWiki();

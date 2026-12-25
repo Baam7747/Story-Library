@@ -389,7 +389,6 @@ function openPlaySettings() {
     ${field(st, 'Narrator model', 'model', { kind: 'select', options: MODELS.map((m) => [m.id, `${m.label} · ${m.desc}`]) })}
     ${field(st, 'Reply length', 'length', { kind: 'select', options: [['short', 'Short · 200-350 words'], ['medium', 'Medium · 350-600 words (OOC)'], ['long', 'Long · 600-900 words']] })}
     ${personas.length > 1 ? field({ personaId: P.p.personaId }, 'Playing as', 'personaId', { kind: 'select', options: personas.map((x) => [x.id, x.name]) }) : ''}
-    ${field(st, 'Standing rule', 'standingRule', { kind: 'area', rows: 3, hint: 'Sent with every reply in this playthrough.', ph: 'e.g. Keep romance slow; no time skips unless I ask.' })}
     ${field(st, 'Guidance for the next reply', 'guidance', { kind: 'area', rows: 3, hint: 'Used once, then cleared.', ph: 'e.g. Have Riley bring up the ranking test.' })}
     ${field(st, 'Continue may act for me', 'continueMayAct', { kind: 'toggle', hint: 'When you send an empty message, the narrator continues the scene. With this on it may also have your character take small, in-character actions.' })}
     <div class="sh">${ICON.pulse} Background jobs</div>

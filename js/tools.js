@@ -167,10 +167,35 @@ async function lockCanon(abs) {
   renderFeed(false);
   toast(v.trim() ? 'Locked as canon' : 'Canon removed');
 }
+/* ---------- user note: standing instructions for the narrator, sent with every reply ---------- */
+const NOTE_MAX = 2000;
+function openUserNote() {
+  const p = P.p, L = () => (p.canon = p.canon || []);
+  const listHtml = () => { const o = L().filter((c) => c.ooc);
+    return o.length ? `<h4 class="nth">Noted from your OOC messages</h4><div class="list">${o.map((c) => `<div class="item"><div class="pre small">${esc(c.text)}</div>
+      <div class="row end" style="margin-top:8px"><button class="btn ghost sm" data-n="edit" data-id="${esc(c.id)}">Edit</button><button class="btn ghost sm" data-n="rm" data-id="${esc(c.id)}">Remove</button></div></div>`).join('')}</div>` : ''; };
+  const w = sheetModal('User note', `<p class="muted small" style="margin:0 0 10px">Tell the narrator how to run this story. It follows this in every reply until you change it.</p>
+    <textarea id="unote" rows="9" maxlength="${NOTE_MAX}" aria-label="User note" placeholder="e.g. Keep the war moving and skip new mysteries.&#10;Let characters tease each other more.&#10;Don't write dialogue for me.">${esc(p.settings.standingRule || '')}</textarea>
+    <div class="row"><span class="faint small grow" id="unSaved"></span><span class="faint small" id="unCount"></span></div>
+    <div id="unList">${listHtml()}</div>`);
+  const ta = $('#unote', w), saved = $('#unSaved', w), count = () => { $('#unCount', w).textContent = `${ta.value.length} / ${NOTE_MAX}`; };
+  let t = null;
+  const save = async () => { clearTimeout(t); t = null; p.settings.standingRule = ta.value.trim(); await putPlay(p); saved.textContent = 'Saved'; };
+  ta.addEventListener('input', () => { count(); saved.textContent = ''; clearTimeout(t); t = setTimeout(save, 600); });
+  w.onclose = () => { if (t) save(); };
+  $('#unList', w).addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-n]'); if (!b) return;
+    const c = L().find((x) => x.id === b.dataset.id); if (!c) return;
+    if (b.dataset.n === 'rm') { snapshot('note'); L().splice(L().indexOf(c), 1); }
+    else { const v = await promptDlg('Edit note', c.text, true); if (!v || !v.trim()) return; snapshot('note'); c.text = v.trim(); }
+    await putPlay(p); $('#unList', w).innerHTML = listHtml();
+  });
+  count();
+}
 function openCanon() {
   const list = P.p.canon = P.p.canon || [];
-  const body = () => `${list.length ? `<div class="list">${list.map((c, i) => `<div class="item"><div class="pre small">${esc(c.text)}</div>
-      <div class="row end" style="margin-top:8px"><span class="faint small grow">${c.ooc ? 'Your OOC note' : c.from != null ? 'From message ' + (c.from + 1) : 'Added by you'}</span>
+  const body = () => `${list.some((c) => !c.ooc) ? `<div class="list">${list.map((c, i) => c.ooc ? '' : `<div class="item"><div class="pre small">${esc(c.text)}</div>
+      <div class="row end" style="margin-top:8px"><span class="faint small grow">${c.from != null ? 'From message ' + (c.from + 1) : 'Added by you'}</span>
       <button class="btn ghost sm" data-c="edit" data-i="${i}">Edit</button><button class="btn ghost sm" data-c="rm" data-i="${i}">Remove</button></div></div>`).join('')}</div>`
     : '<p class="muted">Nothing locked yet. Use "Lock as canon" on a message, or add a fact here.</p>'}
     <button class="btn ghost sm" data-c="add" style="margin-top:12px">${ICON.plus} Add a fact</button>`;
