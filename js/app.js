@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.76';
+const APP_VERSION = '1.10.77';
 const view = () => $('#view');
 let route = 'library';
 
@@ -249,7 +249,7 @@ function serviceRow(p) {
     ${p === 'custom' ? `<label class="field"><span>Address</span><input data-url type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com/v1" value="${esc(c.url || '')}"></label>` : ''}
     <label class="field"><span>API key${p === 'custom' ? ' (if it needs one)' : ''}</span><input data-key type="password" autocomplete="off" spellcheck="false" placeholder="${c.key ? 'Saved · ••••' + esc(c.key.slice(-4)) : 'Paste your key'}"></label>
     <div class="keyrow"><button class="btn primary" data-act="save">${ICON.key} ${on ? 'Check again' : 'Save and check'}</button>${on ? '<button class="btn ghost" data-act="off">Remove</button>' : ''}</div>
-    <p class="faint small" data-out style="margin:10px 2px 0">${on ? (c.models || []).length + ' models available' : ''}</p></details>`;
+    <p class="faint small" data-out style="margin:10px 2px 0">${on ? (c.models || []).length + ' models available' + ((c.small || []).length ? '. Free ones left out because they hold too little text for a story: ' + esc(c.small.join(', ')) : '') : ''}</p></details>`;
 }
 function modelSet() {
   const c = PLATFORM.cfg(), has = !!c.key, any = allModels().length > 0, u = PLATFORM.lastUsage();
@@ -294,7 +294,7 @@ function bindServices() {
     out.textContent = 'Checking…'; b.disabled = true;
     try {
       const models = await PROVIDERS.check(p, { key, url });
-      await put({ key, ...(url ? { url } : {}), models }); setModels(PLATFORM.cfg().models);
+      await put({ key, ...(url ? { url } : {}), models, small: models.small, ver: APP_VERSION, at: Date.now() }); setModels(PLATFORM.cfg().models);
       toast(`${S.name} works · ${models.length} models. Choose one above.`, 5000); renderSettings();
     } catch (x) { b.disabled = false; out.textContent = (x.code === 'offline' || x.code === 'bad_url' ? x.message : sampleMsg(x)) + (x.status && x.message ? ` (${String(x.message).slice(0, 140)})` : ''); }
   }));
@@ -889,6 +889,7 @@ async function boot() {
   if (!ok) view().insertAdjacentHTML('afterbegin', `<div class="banner">The library didn't open cleanly. Details are in Settings → Advanced.</div>`);
   Diag.finish(ok);
   if (ok) setTimeout(() => Cloud.checkNewer().catch((e) => Diag.error('cloud check', e)), 1200);
+  if (ok) setTimeout(() => PROVIDERS.refresh(APP_VERSION).then((n) => { if (n) setModels(PLATFORM.cfg().models); }).catch((e) => Diag.error('models', e)), 800);
   if (ok) setTimeout(() => Update.check().catch(() => {}), 4000);
   if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → Saves.`, 7000); }).catch((e) => Diag.error('bundles', e));
 }

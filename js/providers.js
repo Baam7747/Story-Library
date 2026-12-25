@@ -251,6 +251,7 @@ const PROVIDERS = (() => {
     }
     const known = new Map((KNOWN[p] || []).map(([id, label]) => [id, label]));
     const n = (v) => +(Number(v) * 1e6).toFixed(4);
+    const small = [];   // free models left out for having too little room
     const out = (j.data || j.models || []).map((m) => {
       const id = m.id || m.name; if (!id) return null;
       if (p === 'openrouter') {
@@ -260,7 +261,9 @@ const PROVIDERS = (() => {
       }
       if (p === 'anonrouter') {
         const x = m.pricing || {}, rate = (rx) => { const k = Object.keys(x).find((q) => rx.test(q) && /million/.test(q)); return k && x[k] != null ? Number(x[k]) : null; };
-        if ((m.model_type && m.model_type !== 'text') || (m.context_window && m.context_window < (/:free$/.test(id) ? 30000 : 60000)) || m.enabled === false) return null;
+        if ((m.model_type && m.model_type !== 'text') || m.enabled === false) return null;
+        /* the "30k" free ones; the cutoff sits lower because a service may report the size without the room kept for the reply */
+        if (m.context_window && m.context_window < (/:free$/.test(id) ? 24000 : 60000)) { if (/:free$/.test(id)) small.push(`${m.display_name || id} (${Math.round(m.context_window / 1000)}k)`); return null; }
         const i = rate(/^input_usd/), o = rate(/^output_usd/), hit = rate(/cache.*read|cached/), write = rate(/cache.*(write|creat)/), r = (m.capabilities && m.capabilities.reasoning) || m.reasoning || {};
         const eff = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].filter((q) => (r.supported_efforts || []).includes(q)), low = eff.includes('low') ? 'low' : eff[0];
         const rz = r.supported ? (r.can_disable ? ['none', low || 'none'] : low ? [eff[0], low] : null) : null;
@@ -271,7 +274,20 @@ const PROVIDERS = (() => {
       return { id: p + ':' + id, label: m.display_name || known.get(id) || id };
     }).filter(Boolean);
     if (!out.length) throw err('bad_model', 'It answered, but listed no models.', { who });
-    return out;
+    out.small = small; return out;
+  }
+  /* model lists change, and so do our rules for them: fetch each saved list again once a day and after every app update */
+  async function refresh(ver) {
+    let n = 0;
+    for (const p of Object.keys(LIST)) {
+      const c = conf(p); if (!ready(p) || (c.ver === ver && Date.now() - (c.at || 0) < 864e5)) continue;
+      try {
+        const models = await check(p, c), now = conf(p);
+        if (now.key !== c.key || now.url !== c.url) continue;   // changed or removed meanwhile
+        await PLATFORM.saveCfg({ prov: { ...PLATFORM.cfg().prov, [p]: { ...now, models, small: models.small, ver, at: Date.now() } } }); n++;
+      } catch (e) { Diag.log('models', { p, msg: String((e && e.message) || e).slice(0, 120) }); }   // keep the old list
+    }
+    return n;
   }
   /* models offered by every service that has been set up */
   function models() {
@@ -279,5 +295,5 @@ const PROVIDERS = (() => {
     for (const p of Object.keys(LIST)) if (ready(p)) for (const m of conf(p).models || []) out.push({ ...m, p, group: LIST[p].name });
     return out;
   }
-  return { LIST, split, conf, ready, fits, call, cost, price, check, models };
+  return { LIST, split, conf, ready, fits, refresh, call, cost, price, check, models };
 })();
