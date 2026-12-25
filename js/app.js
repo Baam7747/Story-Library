@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.73';
+const APP_VERSION = '1.10.74';
 const view = () => $('#view');
 let route = 'library';
 
@@ -226,7 +226,7 @@ function replyCost(id) { const x = PLATFORM.priceOf(id); if (x && x.in === 0 && 
 const costTxt = (id) => { const c = replyCost(id); return c == null ? '' : c === 0 ? 'free' : c < .001 ? 'under 0.1¢ a reply' : `about ${(c * 100).toFixed(1)}¢ a reply`; };
 function pickModelDlg(title, cur, blank, onPick) {
   const list = allModels(), rx = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
-  const w = sheetModal(title, `<input id="mpQ" type="search" placeholder="Search ${list.length} models" autocomplete="off" spellcheck="false" aria-label="Search models"><p class="faint small" style="margin:8px 2px">Costs are rough: a normal reply, with most of the story reused at the discount.</p><div id="mpL"></div>`);
+  const w = sheetModal(title, `<input id="mpQ" type="search" placeholder="Search ${list.length} models" autocomplete="off" spellcheck="false" aria-label="Search models"><p class="faint small" style="margin:8px 2px">Costs are rough: a normal reply, with the discount for reused story text where the service lists one.</p><div id="mpL"></div>`);
   const draw = () => {
     const q = rx($('#mpQ', w).value), hit = list.filter((m) => { const t = (m.label + ' ' + m.id + ' ' + m.group).toLowerCase(); return q.every((x) => t.includes(x)); });
     const groups = [...new Set(hit.map((m) => m.group))], LIM = q.length ? 80 : 40;

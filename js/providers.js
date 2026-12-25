@@ -84,8 +84,8 @@ const PROVIDERS = (() => {
     b.max_tokens = max;
     if (p === 'anonrouter') {   // it sets credit aside for the whole output limit before each request, so keep that modest
       b.max_tokens = json ? 16384 : 8192; b.stream_options = { include_usage: true };
-      const rz = (entry('anonrouter:' + model) || {}).rz;   // 0 = never thinks, 1 = can't be turned off, 2 = can be
-      if (rz !== 0 && think !== 'default' && plain < 2) b.reasoning_effort = think === 'low' || rz === 1 || plain === 1 ? 'low' : 'none';
+      const rz = (entry('anonrouter:' + model) || {}).rz;   // [what turns thinking off or lowest, the "light" setting]; missing = nothing to set
+      if (rz && think !== 'default' && plain < 2) b.reasoning_effort = think === 'low' || plain === 1 ? rz[1] : rz[0];
       return b;
     }
     if (p === 'deepseek') {
@@ -207,8 +207,11 @@ const PROVIDERS = (() => {
       if (p === 'anonrouter') {
         const x = m.pricing || {}, rate = (rx) => { const k = Object.keys(x).find((q) => rx.test(q) && /million/.test(q)); return k && x[k] != null ? Number(x[k]) : null; };
         if ((m.model_type && m.model_type !== 'text') || (m.context_window && m.context_window < 60000) || m.enabled === false) return null;
-        const i = rate(/^input_usd/), o = rate(/^output_usd/), hit = rate(/cache.*read|cached/), write = rate(/cache.*(write|creat)/), r = m.reasoning || {};
-        return { id: p + ':' + id, label: (m.display_name || id) + (/:free$/.test(id) && !/free/i.test(m.display_name || '') ? ' (free)' : ''), rz: r.supported === false ? 0 : r.always_on || r.can_disable === false ? 1 : r.supported ? 2 : undefined,
+        const i = rate(/^input_usd/), o = rate(/^output_usd/), hit = rate(/cache.*read|cached/), write = rate(/cache.*(write|creat)/), r = (m.capabilities && m.capabilities.reasoning) || m.reasoning || {};
+        const eff = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].filter((q) => (r.supported_efforts || []).includes(q)), low = eff.includes('low') ? 'low' : eff[0];
+        const rz = r.supported ? (r.can_disable ? ['none', low || 'none'] : low ? [eff[0], low] : null) : null;
+        const nm = m.display_name && /[A-Z]/.test(m.display_name) ? m.display_name : String(m.display_name || id).replace(/(\d) (\d)/g, '$1.$2').replace(/\b[a-z]/g, (q) => q.toUpperCase());
+        return { id: p + ':' + id, label: nm + (/:free$/.test(id) && !/free/i.test(nm) ? ' (free)' : ''), ...(rz ? { rz } : {}),
           ...(i != null && o != null ? { price: { in: i, out: o, ...(hit != null ? { hit } : {}), ...(write != null ? { write } : {}) } } : {}) };
       }
       return { id: p + ':' + id, label: m.display_name || known.get(id) || id };
