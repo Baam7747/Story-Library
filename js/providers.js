@@ -213,6 +213,9 @@ const PROVIDERS = (() => {
 
   /* ---------- prices ---------- */
   const entry = (full) => { const s = split(full); return s && (conf(s.p).models || []).find((m) => m.id === full); };
+  /* how many characters of prompt a model with little room can take, leaving space for its reply; 0 = plenty.
+     The tenth held back is for models that count more tokens than our 4-characters-each estimate */
+  const fits = (full) => { const m = entry(full); return m && m.cx ? Math.floor((m.cx - Math.min(8192, m.mo || 8192)) * .9) * 4 : 0; };
   const peak = (t) => { const d = new Date(t || Date.now()), h = d.getUTCHours(), w = d.getUTCDay(); return w >= 1 && w <= 5 && ((h >= 1 && h < 4) || (h >= 6 && h < 10)); };   // DeepSeek charges double then
   function price(full, inTokens = 0, at) {
     const s = split(full); if (!s) return null;
@@ -257,12 +260,12 @@ const PROVIDERS = (() => {
       }
       if (p === 'anonrouter') {
         const x = m.pricing || {}, rate = (rx) => { const k = Object.keys(x).find((q) => rx.test(q) && /million/.test(q)); return k && x[k] != null ? Number(x[k]) : null; };
-        if ((m.model_type && m.model_type !== 'text') || (m.context_window && m.context_window < 60000) || m.enabled === false) return null;
+        if ((m.model_type && m.model_type !== 'text') || (m.context_window && m.context_window < (/:free$/.test(id) ? 30000 : 60000)) || m.enabled === false) return null;
         const i = rate(/^input_usd/), o = rate(/^output_usd/), hit = rate(/cache.*read|cached/), write = rate(/cache.*(write|creat)/), r = (m.capabilities && m.capabilities.reasoning) || m.reasoning || {};
         const eff = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].filter((q) => (r.supported_efforts || []).includes(q)), low = eff.includes('low') ? 'low' : eff[0];
         const rz = r.supported ? (r.can_disable ? ['none', low || 'none'] : low ? [eff[0], low] : null) : null;
         const nm = m.display_name && /[A-Z]/.test(m.display_name) ? m.display_name : String(m.display_name || id).replace(/(\d) (\d)/g, '$1.$2').replace(/\b[a-z]/g, (q) => q.toUpperCase());
-        return { id: p + ':' + id, label: nm + (/:free$/.test(id) && !/free/i.test(nm) ? ' (free)' : ''), ...(rz ? { rz } : {}), ...(Number(m.max_output_tokens) > 0 ? { mo: Number(m.max_output_tokens) } : {}),
+        return { id: p + ':' + id, label: nm + (/:free$/.test(id) && !/free/i.test(nm) ? ' (free)' : ''), ...(rz ? { rz } : {}), ...(Number(m.max_output_tokens) > 0 ? { mo: Number(m.max_output_tokens) } : {}), ...(m.context_window && m.context_window < 131072 ? { cx: Number(m.context_window) } : {}),
           ...(i != null && o != null ? { price: { in: i, out: o, ...(hit != null ? { hit } : {}), ...(write != null ? { write } : {}) } } : {}) };
       }
       return { id: p + ':' + id, label: m.display_name || known.get(id) || id };
@@ -276,5 +279,5 @@ const PROVIDERS = (() => {
     for (const p of Object.keys(LIST)) if (ready(p)) for (const m of conf(p).models || []) out.push({ ...m, p, group: LIST[p].name });
     return out;
   }
-  return { LIST, split, conf, ready, call, cost, price, check, models };
+  return { LIST, split, conf, ready, fits, call, cost, price, check, models };
 })();

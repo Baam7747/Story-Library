@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.75';
+const APP_VERSION = '1.10.76';
 const view = () => $('#view');
 let route = 'library';
 
@@ -232,7 +232,7 @@ function pickModelDlg(title, cur, blank, onPick) {
     const groups = [...new Set(hit.map((m) => m.group))], LIM = q.length ? 80 : 40;
     $('#mpL', w).innerHTML = (blank && !q.length ? `<button class="mprow${cur ? '' : ' on'}" data-id=""><b>${esc(blank)}</b></button>` : '') + (groups.map((g) => {
       const ms = hit.filter((m) => m.group === g), show = ms.slice(0, LIM);
-      return `<h4 class="nth">${esc(g)}</h4>${show.map((m) => `<button class="mprow${m.id === cur ? ' on' : ''}" data-id="${esc(m.id)}"><b>${esc(m.label)}</b><span class="faint small">${esc(costTxt(m.id) || 'price not known')}</span></button>`).join('')}${ms.length > LIM ? `<p class="faint small" style="margin:6px 2px">${ms.length - LIM} more. Search to find them.</p>` : ''}`;
+      return `<h4 class="nth">${esc(g)}</h4>${show.map((m) => `<button class="mprow${m.id === cur ? ' on' : ''}" data-id="${esc(m.id)}"><b>${esc(m.label)}</b><span class="faint small">${esc(costTxt(m.id) || 'price not known')}${m.cx && m.cx < 60000 ? ' · short memory' : ''}</span></button>`).join('')}${ms.length > LIM ? `<p class="faint small" style="margin:6px 2px">${ms.length - LIM} more. Search to find them.</p>` : ''}`;
     }).join('') || '<p class="muted">Nothing matches.</p>');
   };
   $('#mpQ', w).oninput = draw; draw();

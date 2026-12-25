@@ -483,7 +483,7 @@ function buildPrompt(history, cont, extra, ooc) {
     ['The player asked, out of character, for this in the next scene (make it happen; never quote it)', nextWishes()],
     ['The player\'s command for this reply (follow it; never mention or quote it)', P.dir || ''],
     ['The player asked for this reply to be rewritten. What should be different', extra]
-  ].filter(([, t]) => t && String(t).trim());
+  ].filter(([h, t]) => t && String(t).trim() && !(P.skip || []).some((x) => h.startsWith(x)));
   /* Gemini: the parts that rarely change go in the system instruction and the history follows unchanged,
      so Google's automatic caching can reuse that prefix turn after turn (cached tokens cost far less).
      The parts that change every turn ride along with the latest message instead. */
@@ -588,6 +588,7 @@ async function narrate(cont = false, extra = '') {
   const model = P.p.settings.model;
   await loadMetBanks(P.p).catch(() => null);
   const pr = assemble(cont, extra);
+  if (pr.short && P.shortTold !== P.p.id + model) { P.shortTold = P.p.id + model; toast('This model has a short memory, so the narrator sees less of your older story. Nothing is deleted.', 7000); }
   saveContext(pr, model);
   const nm = newMsg('narrator', '', { model, partial: true });
   if (cont) nm.cont = true;

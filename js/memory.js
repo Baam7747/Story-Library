@@ -42,6 +42,26 @@ function memorySections(p) {
 }
 /* builds the next prompt within the context limit; trims the oldest raw messages if needed */
 function assemble(cont, extra, ooc) {
+  P.skip = null;
+  const pr = assembleFull(cont, extra, ooc);
+  const max = PROVIDERS.fits(PLATFORM.modelFor(P.p.settings.model));
+  return max && sizeOf(pr) > max ? squeeze(pr, max, cont, extra, ooc) : pr;
+}
+const sizeOf = (pr) => pr.turns.reduce((a, t) => a + t.content.length, 0) + (pr.system || '').length;
+/* a model with little room: leave out the least important parts one by one until about 3,000 tokens of recent story fit, then send as many recent messages as there is room for.
+   Only this request is shortened; the saved story, its summaries and the "context is full" meter are untouched */
+const SHED = ['Style samples', 'Earlier arcs', 'Location pictures', 'Unmet cast', 'Story so far', 'Story log', 'Keyword Book', 'Recent chapters', 'Cast off-screen'];
+function squeeze(full, max, cont, extra, ooc) {
+  try {
+    P.skip = [];
+    while (sizeOf(buildPrompt([], cont, extra, ooc)) > max - 12000 && P.skip.length < SHED.length) P.skip.push(SHED[P.skip.length]);
+    const raw = P.msgs.filter((m) => m.role !== 'ooc' && m.role !== 'ooc-reply').slice(-20);
+    let out = raw, pr = buildPrompt(out, cont, extra, ooc);
+    while (sizeOf(pr) > max && out.length > 2) { out = out.slice(1); pr = buildPrompt(out, cont, extra, ooc); }
+    return Object.assign(pr, { trimmed: full.trimmed + Math.max(0, full.histCount - out.length), usage: full.usage, short: true });
+  } finally { P.skip = null; }
+}
+function assembleFull(cont, extra, ooc) {
   const p = P.p;
   const fixed = buildPrompt([], cont, extra, ooc);
   const fixedChars = fixed.turns.reduce((a, t) => a + t.content.length, 0) + (fixed.system || '').length
