@@ -1,12 +1,12 @@
 /* Offline support: keeps a copy of the app on the phone so it opens without a connection.
    Online, app files always come fresh from the site (so updates show up on the next open);
    offline, the saved copy is used. Gemini requests always go to the network. */
-const CACHE = 'story-library-v1.10.78';
+const CACHE = 'story-library-v1.10.79';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './js/platform.js', './js/providers.js', './js/util.js', './js/diag.js', './js/store.js', './js/schema.js', './js/lib.js', './js/ui.js',
   './js/editor.js', './js/play.js', './js/progress.js', './js/tools.js', './js/memory.js', './js/wiki.js',
-  './js/commands.js', './js/legacy.js', './js/queue.js', './js/usage.js', './js/bundles.js', './js/wikiui.js', './js/app.js',
+  './js/commands.js', './js/legacy.js', './js/queue.js', './js/usage.js', './js/bundles.js', './js/wikiui.js', './js/builder.js', './js/app.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
 self.addEventListener('install', (e) => {

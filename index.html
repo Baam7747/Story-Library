@@ -514,6 +514,9 @@ body.playing main#view{padding-top:14px}
 html.tall{min-height:100vh;min-height:100lvh}
 html.tall:has(body.playing),html.tall body.playing{height:100vh;height:100lvh}
 html.stuck body.playing main#view>.composer{padding-bottom:6px}
+.sbp{padding:0 16px;margin-top:10px} .sbp p{margin-bottom:12px} .sbp ol{margin-bottom:16px} .sbp summary{list-style:none;cursor:pointer;padding:16px 0;gap:10px} .sbp summary::-webkit-details-marker{display:none} .sbp[open]{padding-bottom:16px} .sbp textarea{width:100%;margin-top:12px}
+.sbdot{width:12px;height:12px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line2)} .sbdot.on{background:var(--pink);box-shadow:none}
+.sbask{background:var(--bg2);border-radius:14px;padding:12px 14px;font-size:14px;white-space:pre-wrap;margin-bottom:10px}
 .urow{padding:9px 2px;border-bottom:1px solid var(--line)}
 #unote.dim{opacity:.5} #unote{width:100%;min-height:200px;font-size:16px} .nth{margin:20px 0 8px;font-size:14px;color:var(--muted)}
 div.field .hint{display:block;margin:6px 0 14px}.mpick{margin-top:6px;justify-content:flex-start;text-align:left}.mprow{display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%;text-align:left;border:0;cursor:pointer;color:inherit;font:inherit;background:var(--card2);border-radius:14px;padding:12px 14px;margin:0 0 6px;min-height:48px}.mprow b{font-weight:700;min-width:0;overflow-wrap:anywhere}.mprow span{flex:none}.mprow.on{box-shadow:inset 0 0 0 2px var(--pink)}#mpQ{width:100%;font-size:16px}
@@ -550,6 +553,7 @@ div.field .hint{display:block;margin:6px 0 14px}.mpick{margin-top:6px;justify-co
 <script src="js/usage.js"></script>
 <script src="js/bundles.js"></script>
 <script src="js/wikiui.js"></script>
+<script src="js/builder.js"></script>
 <script src="js/app.js"></script>
 <script>
 /* iOS 26-27 bug (WebKit 301994, 313800): a Home Screen app gets a window one status bar too short, which leaves an empty

@@ -1,17 +1,17 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.78';
+const APP_VERSION = '1.10.79';
 const view = () => $('#view');
 let route = 'library';
 
 
 
 function setNav(r) { $$('#nav button').forEach((b) => { if (b.dataset.go === r) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); }
-async function go(r) { if (r === 'continue') r = 'library'; document.body.classList.remove('playing'); if (Ed.timer || Ed.memTimer) await leaveEditor(); if (['library', 'settings'].includes(r)) { Ed.story = null; Ed.mem = null; topbar(); } route = r; setNav(['story', 'edit', 'char'].includes(r) ? 'library' : r); render(); window.scrollTo(0, 0); }
+async function go(r) { if (r === 'continue') r = 'library'; await Builder.flush(); document.body.classList.remove('playing'); if (Ed.timer || Ed.memTimer) await leaveEditor(); if (['library', 'settings'].includes(r)) { Ed.story = null; Ed.mem = null; topbar(); } route = r; setNav(['story', 'edit', 'char'].includes(r) ? 'library' : r); render(); window.scrollTo(0, 0); }
 function goTo(r) { route = r; setNav('library'); render(); window.scrollTo(0, 0); }
 
 function render() {
-  view().onclick = null;
+  view().onclick = null; view().oninput = null;
   if (route === 'library') return renderLibrary();
   if (route === 'settings') return renderSettings();
   if (route === 'story') return renderStoryDetail();
@@ -19,6 +19,8 @@ function render() {
   if (route === 'char') return renderChar();
   if (route === 'play') return P.p ? renderPlay() : renderLibrary();
   if (route === 'wiki') return renderWiki();
+  if (route === 'notes') return Builder.render();
+  if (route === 'note') return Builder.renderNote();
 }
 
 function storageBanner() {
@@ -70,13 +72,14 @@ function renderLibrary() {
   </section>`}
   ${rest.length ? `<div class="sec-h" style="margin-top:22px">${ICON.chat} Other playthroughs</div><div class="list">${rest.map((p) => playRow(p, stories.find((s) => s.id === p.storyId))).join('')}</div>` : ''}
   <div class="row" style="margin-top:22px"><div class="sec-h grow" style="margin:0">${ICON.book} Your stories</div><button class="btn primary" id="newStory">${ICON.plus} New story</button></div>
-  <div id="inbox"></div><div id="qLib"></div>
+  <button class="btn ghost block" id="openNotes" style="margin-top:10px">${ICON.doc} Story notes for Claude</button>
+  <div id="inbox"></div><div id="builtBox"></div><div id="qLib"></div>
   ${stories.length ? `<div class="grid">${cards}</div>` : `
   <div class="card empty">
     <h2 style="font-size:22px">No stories yet</h2>
     <p class="muted">Tap New story to set one up: its plot, rules, cast and openings.</p>
   </div>`}`;
-  renderInbox();
+  renderInbox(); Builder.paintBuilt(); $('#openNotes').onclick = () => goTo('notes');
   paintQueue(); $('#qLib').onclick = onQueueClick;
   $('#contBtn')?.addEventListener('click', () => openPlay([...Lib.index.plays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].id));
   view().onclick = (e) => { const r = e.target.closest('[data-play]'); if (r) openPlay(r.dataset.play); };
@@ -575,6 +578,26 @@ const Cloud = (() => {
       return `Loaded ${r.docs} changed records and ${n} pictures.`;
     } finally { quiet = false; }
   }
+  /* other folders in the save repository (notes/ and built/), kept apart from save/ and in line with saves so the two never collide */
+  function putFiles(make, message) {
+    const job = (running || Promise.resolve()).catch(() => {}).then(async () => {
+      const c = await conf(); if (!c.repo || !c.token) throw new Error('sign in under Settings → Saves first.');
+      const up = async (bl) => (await gh(c, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: toB64(new Uint8Array(await bl.arrayBuffer())), encoding: 'base64' }) })).sha;
+      for (let i = 0; ; i++) {
+        const h = await head(c); if (!h) throw new Error('make a cloud save first, under Settings → Saves.');
+        const files = await make(h, up); if (!files.length) return;
+        try { return await commit(c, h, files, message); } catch (e) { if (i >= 2 || !/GitHub (409|422)/.test(e.message)) throw e; }   // another device saved in between: start from its version
+      }
+    });
+    const hold = job.catch(() => {}).finally(() => { if (running === hold) running = null; }); running = hold;
+    return job;
+  }
+  async function readFiles(want) {
+    const c = await conf(); if (!c.repo || !c.token) return [];
+    const h = await head(c), out = []; if (!h) return out;
+    for (const [path, sha] of Object.entries(h.files)) if (want(path, sha)) out.push({ path, sha, text: await getText(c, sha) });
+    return out;
+  }
   /* autosave: a few seconds after anything in a playthrough changes; flushed right away when the app is hidden */
   let quiet = false, timer = null, paused = false, fails = 0;
   const cur = { on: false, s: '', at: 0 };
@@ -637,7 +660,7 @@ const Cloud = (() => {
   async function signOut() { const c = await conf(); await PLATFORM.kvPut('cloud', { last: c.last, sync: c.sync }); }
   autoOn().then((on) => { cur.on = on; }).catch(() => {});
   conf().then((c) => { cur.at = c.last || 0; }).catch(() => {});
-  return { state: () => cur, conf, save, peek, load, saves, soon, checkNewer, makeLogin, signIn, signOut, unpause: () => { paused = false; } };
+  return { state: () => cur, conf, putFiles, readFiles, save, peek, load, saves, soon, checkNewer, makeLogin, signIn, signOut, unpause: () => { paused = false; } };
 })();
 function bindCloud() {
   const card = $('#ghCard'); if (!card) return;
@@ -890,6 +913,7 @@ async function boot() {
   Diag.finish(ok);
   if (ok) setTimeout(() => Cloud.checkNewer().catch((e) => Diag.error('cloud check', e)), 1200);
   if (ok) setTimeout(() => PROVIDERS.refresh(APP_VERSION).then((n) => { if (n) setModels(PLATFORM.cfg().models); }).catch((e) => Diag.error('models', e)), 800);
+  if (ok) setTimeout(() => Builder.check().catch((e) => Diag.log('built', { msg: String(e.message || e) })), 3000);
   if (ok) setTimeout(() => Update.check().catch(() => {}), 4000);
   if (ok) Bundles.run({ quiet: true }).then((r) => { if (r && r.needPass) toast(`Claude sent ${r.count} deliver${r.count === 1 ? 'y' : 'ies'}. Add your passphrase in Settings → Saves.`, 7000); }).catch((e) => Diag.error('bundles', e));
 }
