@@ -25,4 +25,20 @@ When asked to build a story:
 7. **Never make up story facts.** Check every name, date, rule, number, relationship and event against the notes and the wiki, not against memory of an earlier chat. Anything in neither goes in `added`, which the app shows the owner before he adds the story. If the notes can't be opened, say so and stop.
 8. Check it with `normalizeStory()` before pushing. Commit only `built/` and `questions.json` files to `main`. The app also pushes there and sometimes rewrites history, so fetch right before pushing, never force-push, and start again from a fresh clone if the push is refused.
 
+### Lessons from Astra Chronicles (the first story built from a wiki, the OOC page and a playthrough)
+
+What worked, so do it again: OOC's own number system copied in full (each stat with its range, thresholds and what every level means), money with real prices, every place with its picture, every character with the same set of portrait moods, several openings, and two or three whole OOC replies as `styleSamples`.
+
+What had to be fixed after release, so get it right the first time:
+
+- **Guideline too long.** It was about 21,000 characters and mixed narration style, output format and world facts. It was cut, the cut dropped story facts, and those had to be put back. Put each fact in its proper place from the start: world facts in `keywords`, people in `cast`, numbers in `statDefs`, `relDefault` and `currency`, future plans in `direction`. The guideline keeps only how this story is told and its special rules. Never repeat what `js/play.js` already says. Before shortening anything, list its facts and check that each one still exists somewhere.
+- **Thin voices.** Wiki profiles give a few words per person, so only 5 of 27 characters had a usable `speech`. Every character needs voice, favorite words, what they call the player and a short example line, before they first appear. If the notes don't have it, ask.
+- **Broad keyword entries.** 14 entries shared triggers like "rank", and one held every place. Write one entry per subject, with triggers that point to it alone. Keep it short; `always` only for what every scene needs.
+- **Starting state left blank.** No character had a starting `rel`, and scores, ranks and who-knows-what were corrected by hand later. If he continues a playthrough, set every score, rank, item, money amount and quest from the "current moment" answers. Give each character starting memories of what they know about the player and how they learned it. If he starts fresh, set only what is true at the opening.
+- **Hidden knowledge in the open.** Only one character had a `secret`. What a character hides goes in `secret`, not in `background`.
+- **Direction guessed.** The planned threads leaned on mysteries, and he wanted action and war. Build `direction` from his wishes.
+- **Sources that disagree.** Where the wiki and OOC give different numbers, choose by the order in step 2 and tell him about it. Don't leave both in the story.
+
+Before pushing a story, count and report: characters without a real `speech`, a starting `rel` or a portrait; keyword triggers used by more than one entry; guideline length; and facts from the notes that ended up nowhere.
+
 This repository is public: never commit notes, stories, saves or keys here.
