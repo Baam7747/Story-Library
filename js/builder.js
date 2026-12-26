@@ -317,7 +317,6 @@ const Builder = (() => {
   /* ---------- finished stories ---------- */
   let ready = [];   // [{path, sha, obj}]
   async function check(force) {
-    if (!force && !(await list()).some((x) => x.sent)) return 0;   // nothing was ever sent: no need to look
     const seen = (await Store.get('sb-seen').catch(() => null)) || [];
     const got = await Cloud.readFiles((p, sha) => (/^built\/[^/]+\.json$/.test(p) || /^notes\/[^/]+\/questions\.json$/.test(p)) && !seen.includes(sha));
     let asked = 0; const done = [];
@@ -330,8 +329,17 @@ const Builder = (() => {
     }
     if (done.length) await Store.put('sb-seen', [...seen, ...done].slice(-200));
     if (asked) { toast(`Claude checked your answers and needs ${asked} better one${asked === 1 ? '' : 's'}.`, 6000); if (route === 'library') paintHome(); if (route === 'notes') render(); }
-    ready = got.filter((g) => g.path.startsWith('built/')).map((g) => ({ ...g, obj: safeJson(g.text) })).filter((g) => g.obj && g.obj.kind === 'story' && g.obj.story);
-    paintBuilt(); return ready.length + asked;
+    const built = got.filter((g) => g.path.startsWith('built/')).map((g) => ({ ...g, obj: safeJson(g.text) }));
+    /* playthroughs and changes from Claude ({kind:'queue', items}) become Apply / Dismiss cards */
+    let cards = 0;
+    for (const g of built.filter((x) => x.obj && x.obj.kind === 'queue' && Array.isArray(x.obj.items))) {
+      const cur = (await Store.get('claudeq').catch(() => null)) || [], add = g.obj.items.filter((x) => x && x.id && !cur.some((y) => y.id === x.id));
+      await Store.put('claudeq', [...cur, ...add]); cards += add.length;
+      const was = (await Store.get('sb-seen').catch(() => null)) || []; await Store.put('sb-seen', [...was, g.sha].slice(-200));
+    }
+    if (cards) { await loadQueue(); paintQueue(); toast(`${cards} change${cards === 1 ? '' : 's'} from Claude, ready to apply on the home screen.`, 6000); }
+    ready = built.filter((g) => g.obj && g.obj.kind === 'story' && g.obj.story);
+    paintBuilt(); return ready.length + asked + cards;
   }
   function paintBuilt() {
     const box = $('#builtBox'); if (!box) return;

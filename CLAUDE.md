@@ -26,6 +26,15 @@ When asked to build a story:
 7. **Never make up story facts.** Check every name, date, rule, number, relationship and event against the notes and the wiki, not against memory of an earlier chat. Anything in neither goes in `added`, which the app shows the owner before he adds the story. If the notes can't be opened, say so and stop.
 8. Check it with `normalizeStory()` before pushing. Commit only `built/` and `questions.json` files to `main`. The app also pushes there and sometimes rewrites history, so fetch right before pushing, never force-push, and start again from a fresh clone if the push is refused.
 
+### Copying a playthrough from OOC
+
+When asked to bring in what he has played on OOC, read the episode in Claude in Chrome (read only: never send a message or save a panel there). Then commit `built/<name>.json` as `{"kind":"queue","v":1,"items":[...]}`; the app shows each item as an Apply / Dismiss card.
+
+- `{"id","op":"transcript","story","why","data":{key,app:"OOC",title,msgs,status,choices,rels,wiki,canon,goals,sheet,memories}}`: see `applyTranscript()` in `js/queue.js`. `key` is `ooc-<story>-<first 8 characters of the episode id>` and must stay the same for later updates, with all messages sent again from the start in the same form.
+- `{"id","op":"story","story","why","data":[edits]}`: see `applyStoryEdits()`. Use `cast.@<id>.field` and `push`, because he may have changed the story since.
+- Text: `💬 Name | "line"` alone on its line, narration as plain paragraphs, `[[img <id> <mood>]]` above the line. OOC's picture numbers 1 to 6 are profile, happy, sad, angry, disgusted, flustered. The date line goes in `st`; INFO boxes are left out and go in `sheet`. A plain `/Continue` is left out and the next reply gets `cont: true`. OOC messages about the setup are left out.
+- Keep OOC's words exactly. Mark estimates (a score OOC did not show) in chat.
+
 ### Lessons from Astra Chronicles (the first story built from a wiki, the OOC page and a playthrough)
 
 What worked, so do it again: OOC's own number system copied in full (each stat with its range, thresholds and what every level means), money with real prices, every place with its picture, every character with the same set of portrait moods, several openings, and two or three whole OOC replies as `styleSamples`.

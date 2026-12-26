@@ -115,7 +115,7 @@ async function applyTranscript(it, onProgress, asCopy) {
   const story = await Lib.loadStory(it.story || t.story); if (!story) throw new Error('Import the story first.');
   const card = Lib.index.plays.find((x) => x.importKey === t.key && x.storyId === story.id);
   let p = card ? await PlayStore.meta(card.id) : null;
-  const msgs = t.msgs.map((m) => newMsg(m.role, String(m.text || ''), { at: m.at || 0, ...(m.st ? { st: m.st } : {}), ...(m.choices ? { choices: m.choices } : {}) }));
+  const msgs = t.msgs.map((m) => newMsg(m.role, String(m.text || ''), { at: m.at || 0, ...(m.st ? { st: m.st } : {}), ...(m.choices ? { choices: m.choices } : {}), ...(m.cont ? { cont: true } : {}) }));
   let from = 0;
   if (p) {
     const had = p.importedFrom?.count || 0;
@@ -151,6 +151,12 @@ async function applyTranscript(it, onProgress, asCopy) {
   p.goals = p.goals || [];
   for (const g of t.goals || []) if (!p.goals.some((x) => goalKey(x.text) === goalKey(g))) p.goals.push({ id: uid('g'), text: String(g).slice(0, 160), done: false, src: 'story', at: Date.now(), day: p.status?.date || '' });
   if (t.sheet) p.sheets = { ...p.sheets, player: { ...(p.sheets.player || newSheet()), ...t.sheet } };
+  for (const [id, list] of Object.entries(t.memories || {})) {   // what each character knows; only adds
+    if (!story.cast.some((c) => c.id === id)) continue;
+    const have = (await Store.get(`cm-${p.id}-${id}`).catch(() => null)) || [];
+    const add = (list || []).filter((m) => m && m.text && !have.some((x) => x.text === m.text)).map((m) => ({ ...newMemory(String(m.text), Number(m.importance) || 2, 'play'), keys: (m.keys || []).map(String), day: p.status?.date || '' }));
+    if (add.length) { await Store.put(`cm-${p.id}-${id}`, [...have, ...add]); if (P.banks) delete P.banks[p.id + ':' + id]; }
+  }
   p.importedFrom = { app: t.app || 'transcript', key: t.key, count: msgs.length, at: Date.now() };
   p.updatedAt = Date.now();
   await putPlay(p);
@@ -190,7 +196,18 @@ async function reviewLines(it) {
   await PlayStore.saveMeta();
   toast(`Removed ${pick.length} line${pick.length === 1 ? '' : 's'}`);
 }
-/* story settings edits: [{path, set} | {path, find, replace} | {path, append}] */
+/* 'cast.@sera.speech' → 'cast.3.speech': '@id' finds a list item by its id */
+function idPath(s, path) {
+  const out = [];
+  for (const k of String(path).split('.')) {
+    if (k[0] !== '@') { out.push(k); continue; }
+    const l = getPath(s, out.join('.')), i = Array.isArray(l) ? l.findIndex((x) => x && x.id === k.slice(1)) : -1;
+    if (i < 0) throw new Error(`The story has no "${k.slice(1)}" any more, so nothing was applied.`);
+    out.push(String(i));
+  }
+  return out.join('.');
+}
+/* story settings edits: [{path, set} | {path, find, replace} | {path, append} | {path, push}] */
 async function applyStoryEdits(it) {
   const s = await Lib.loadStory(it.story);
   if (!s) throw new Error('That story is not in your library.');
@@ -202,7 +219,14 @@ async function applyStoryEdits(it) {
   for (const id of Object.keys(it.blobs || {})) {   // new pictures the edits point to: {id: {type, data: base64}}
     const x = it.blobs[id]; await PLATFORM.putBlob(id, new Blob([Uint8Array.from(atob(x.data), (ch) => ch.charCodeAt(0))], { type: x.type || 'image/webp' }));
   }
-  for (const e of edits) {
+  for (const e0 of edits) {
+    const e = { ...e0, path: idPath(s, e0.path) };
+    if ('push' in e) {   // add to a list, once
+      const l = getPath(s, e.path); if (!Array.isArray(l)) throw new Error(`The story has no list at ${e.path}.`);
+      const i = e.push && e.push.id ? l.findIndex((x) => x && x.id === e.push.id) : l.indexOf(e.push);
+      if (i < 0) l.push(clone(e.push)); else l[i] = clone(e.push);
+      continue;
+    }
     if ('set' in e) { setPath(s, e.path, clone(e.set)); continue; }
     const cur = String(getPath(s, e.path) ?? '');
     if (e.find != null) {
