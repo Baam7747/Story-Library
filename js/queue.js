@@ -219,7 +219,15 @@ async function applyStoryEdits(it) {
   for (const id of Object.keys(it.blobs || {})) {   // new pictures the edits point to: {id: {type, data: base64}}
     const x = it.blobs[id]; await PLATFORM.putBlob(id, new Blob([Uint8Array.from(atob(x.data), (ch) => ch.charCodeAt(0))], { type: x.type || 'image/webp' }));
   }
+  /* a playthrough's own sheet, found by the key it was copied with: {playSheet: {key, stats: {id: {…}}, custom: [{title, text}]}} */
+  const ps = it.playSheet, pc = ps && Lib.index.plays.find((x) => x.importKey === ps.key);
+  if (ps && !pc && Q.items.some((x) => x.op === 'transcript' && x.story === it.story)) throw new Error('Apply the playthrough card first, then this one.');
   for (const e0 of edits) {
+    if (e0.maybe) {   // tidy-up of text he may have changed: skipped when it isn't there
+      let t; try { t = getPath(s, idPath(s, e0.path)); } catch (_) { continue; }
+      if (typeof t !== 'string') continue;
+      setPath(s, idPath(s, e0.path), e0.dropLine ? t.split('\n').filter((l) => !l.includes(e0.dropLine)).join('\n') : t.replace(e0.find, e0.replace ?? '')); continue;
+    }
     const e = { ...e0, path: idPath(s, e0.path) };
     if ('push' in e) {   // add to a list, once
       const l = getPath(s, e.path); if (!Array.isArray(l)) throw new Error(`The story has no list at ${e.path}.`);
@@ -237,6 +245,14 @@ async function applyStoryEdits(it) {
   s.rev = (s.rev || 1) + 1;
   await Lib.saveStory(s);
   if (P.story && P.story.id === s.id) { P.story = s; P.cmap = castMap(s); }
+  if (pc) {
+    const live = P.p && P.p.id === pc.id ? P.p : await PlayStore.meta(pc.id), sh = live && live.sheets && live.sheets.player;
+    if (sh) {
+      for (const [id, v] of Object.entries(ps.stats || {})) if (sh.stats[id] && sh.stats[id].pts == null && Number(sh.stats[id].base) === v.base) Object.assign(sh.stats[id], v);
+      for (const c of ps.custom || []) { const x = (sh.custom = sh.custom || []).find((y) => y.title === c.title); if (!x) sh.custom.push({ title: c.title, text: c.text }); else if (c.was == null || x.text === c.was) x.text = c.text; }
+      await putPlay(live);
+    }
+  }
   return prev;
 }
 /* reads the old app's save file and puts its unfinished story threads in an always-on Keyword Book entry */

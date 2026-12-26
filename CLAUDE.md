@@ -33,6 +33,7 @@ When asked to bring in what he has played on OOC, read the episode in Claude in 
 - `{"id","op":"transcript","story","why","data":{key,app:"OOC",title,msgs,status,choices,rels,wiki,canon,goals,sheet,memories}}`: see `applyTranscript()` in `js/queue.js`. `key` is `ooc-<story>-<first 8 characters of the episode id>` and must stay the same for later updates, with all messages sent again from the start in the same form.
 - `{"id","op":"story","story","why","data":[edits]}`: see `applyStoryEdits()`. Use `cast.@<id>.field` and `push`, because he may have changed the story since.
 - Text: `💬 Name | "line"` alone on its line, narration as plain paragraphs, `[[img <id> <mood>]]` above the line. OOC's picture numbers 1 to 6 are profile, happy, sad, angry, disgusted, flustered. The date line goes in `st`; INFO boxes are left out and go in `sheet`. A plain `/Continue` is left out and the next reply gets `cont: true`. OOC messages about the setup are left out.
+- Letter grades (E- to SSS+) have no number: give the stat `graded: true`, keep `base` as the place in its levels and `pts` as OOC's progress, so `C[5/100]` is `{base: 7, pts: 5}`. Leave money out when OOC doesn't track it.
 - Keep OOC's words exactly. Mark estimates (a score OOC did not show) in chat.
 
 ### Lessons from Astra Chronicles (the first story built from a wiki, the OOC page and a playthrough)

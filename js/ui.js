@@ -88,7 +88,12 @@ function sheetEditor(story, sheet, base) {
   const defs = story.statDefs || [];
   const stats = defs.length ? `
     <div class="tbl"><div class="tr th"><span>Stat</span><span>Base</span><span>Mod</span><span>Eff.</span></div>
-    ${defs.map((d) => { const s = sheet.stats[d.id] || {}; const b = s.base ?? d.start ?? 0, m = s.mod ?? 0; return `
+    ${defs.map((d) => { const s = sheet.stats[d.id] || {}; const b = s.base ?? d.start ?? 0, m = s.mod ?? 0;
+      if (d.graded || isLadder(d)) return `
+      <div class="tr"><span><b>${esc(d.icon ? d.icon + ' ' : '')}${esc(d.name)}</b></span>
+      <span style="grid-column:span ${d.graded ? 2 : 3}"><select data-bind="${base}.stats.${d.id}.base" data-kind="number" aria-label="${esc(d.name)}">${(d.levels || []).map((l) => `<option value="${esc(l.at ?? 0)}"${Number(l.at ?? 0) === Number(b) ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></span>
+      ${d.graded ? `<span><input type="number" inputmode="numeric" min="0" max="99" data-bind="${base}.stats.${d.id}.pts" data-kind="number" value="${esc(s.pts || 0)}" aria-label="${esc(d.name)} progress to the next grade, out of 100"></span>` : ''}</div>`;
+      return `
       <div class="tr"><span><b>${esc(d.icon ? d.icon + ' ' : '')}${esc(d.name)}</b></span>
       <span><input type="number" inputmode="decimal" data-bind="${base}.stats.${d.id}.base" data-kind="number" value="${esc(b)}" aria-label="${esc(d.name)} base"></span>
       <span><input type="number" inputmode="decimal" data-bind="${base}.stats.${d.id}.mod" data-kind="number" value="${esc(m || '')}" placeholder="—" aria-label="${esc(d.name)} modifier"></span>

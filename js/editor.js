@@ -208,6 +208,7 @@ function tabStats(s) {
       <div class="row">${field(s, 'Icon', `statDefs.${i}.icon`, { cls: 'w90', ph: '⚡' })}${field(s, 'Name', `statDefs.${i}.name`, { cls: 'grow' })}</div>
       <div class="row">${field(s, 'Min', `statDefs.${i}.min`, { kind: 'number', cls: 'w90' })}${field(s, 'Max', `statDefs.${i}.max`, { kind: 'number', cls: 'w90' })}${field(s, 'Start', `statDefs.${i}.start`, { kind: 'number', cls: 'w90' })}${field(s, 'Unit', `statDefs.${i}.unit`, { cls: 'w90' })}</div>
       ${field(s, 'Has a current value (like HP 75/100)', `statDefs.${i}.pool`, { kind: 'toggle', hint: 'The stat is the maximum; spells, wounds and rest move the current amount. Leave Max empty for no cap.' })}
+      ${field(s, 'Letter grades (like C, progress 5/100)', `statDefs.${i}.graded`, { kind: 'toggle', hint: 'Shows the level name and progress to the next one, never a number. Each level is one grade.' })}
       ${field(s, 'Biggest change per scene', `statDefs.${i}.step`, { kind: 'number', cls: 'w90', hint: 'Empty or 0 means 5. Raise it for big-number stats like fame or gold-like scores.' })}
       ${field(s, 'What it measures and what changes it', `statDefs.${i}.desc`, { kind: 'area', rows: 3 })}
       ${levelsEditor(s, `statDefs.${i}`, d.levels || (d.levels = []))}

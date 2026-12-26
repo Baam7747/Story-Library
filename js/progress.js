@@ -29,10 +29,10 @@ function relText(c, full) {
 }
 
 /* ---------- sheets ---------- */
-function initSheet(src) {
+function initSheet(src, cast) {   // cast: a stat nobody stated stays unknown instead of getting the starting value
   const s = clone(src || newSheet());
   s.stats = s.stats || {}; s.skills = s.skills || []; s.items = s.items || []; s.custom = s.custom || [];
-  for (const d of P.story.statDefs) if (!s.stats[d.id]) s.stats[d.id] = { base: d.start ?? 0, mod: 0 };
+  if (!cast) for (const d of P.story.statDefs) if (!s.stats[d.id]) s.stats[d.id] = { base: d.start ?? 0, mod: 0 };
   if (hasMoney() && s.money == null) s.money = Number(P.story.currency.start) || 0;
   return s;
 }
@@ -40,7 +40,7 @@ function sheetFor(who) {
   P.p.sheets = P.p.sheets || {};
   if (!P.p.sheets[who]) {
     const src = who === 'player' ? persona()?.sheet : P.story.cast.find((c) => c.id === who)?.sheet;
-    P.p.sheets[who] = initSheet(src);
+    P.p.sheets[who] = initSheet(src, who !== 'player');
   }
   return P.p.sheets[who];
 }
@@ -63,19 +63,32 @@ function fmtMoney(n, story) {
 }
 const maxOf = (d) => (d.max === null || d.max === '' ? Infinity : (d.max ?? 100));
 function poolCur(s, d) { const x = s.stats[d.id] || {}, m = statEff(s, d); return x.cur == null ? m : clamp(Number(x.cur) || 0, 0, m); }
-const statShow = (s, d) => (d.pool ? `${poolCur(s, d)}/${statEff(s, d)}` : String(statEff(s, d)));
+/* graded stats (E- to SSS+): no number, a letter plus progress to the next one, like OOC's C[5/100].
+   base is the place in the levels list, pts the progress 0-99 */
+const lvName = (s, d) => levelFor(d.levels, statEff(s, d))?.name || '';
+const gradeTotal = (st, d) => (Number(st.base ?? d.start ?? 0) || 0) * 100 + (Number(st.pts) || 0);
+function gradeSet(st, d, total) {
+  const before = gradeTotal(st, d), t = clamp(Math.round(total), (d.min ?? 0) * 100, maxOf(d) * 100);
+  st.base = Math.floor(t / 100); st.pts = t - st.base * 100;
+  return t - before;
+}
+/* a ladder: every step has its own name (Beginner, Expert Lower…), so the number behind it is never shown */
+const isLadder = (d) => !d.graded && !d.pool && Number.isFinite(maxOf(d)) && (d.levels || []).filter((l) => l && l.name).length >= Math.max(5, maxOf(d) - (d.min ?? 0));
+/* "B-" or "Expert Lower" → its place in the list */
+function levelAt(d, name) { const n = String(name ?? '').trim().toLowerCase(); const l = n && (d.levels || []).find((x) => x && String(x.name || '').toLowerCase() === n); return l ? Number(l.at) || 0 : null; }
+const statShow = (s, d) => (d.graded ? `${lvName(s, d) || statEff(s, d)}[${Number(s.stats[d.id]?.pts) || 0}/100]` : isLadder(d) && lvName(s, d) ? lvName(s, d) : d.pool ? `${poolCur(s, d)}/${statEff(s, d)}` : String(statEff(s, d)));
 function statEff(s, d) { const x = s.stats[d.id] || {}; return (Number(x.base ?? d.start ?? 0) || 0) + (Number(x.mod) || 0); }
 function sheetText(s) {
   if (!sheetHas(s)) return '';
-  const defs = P.story.statDefs;
-  return [defs.length && 'Stats: ' + defs.map((d) => { const x = s.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(s, d)); return `${d.name} ${statShow(s, d)}${d.unit ? ' ' + d.unit : ''}${x.mod ? ` (base ${x.base}, ${x.mod > 0 ? '+' : ''}${x.mod})` : ''}${lv?.name ? ' [' + lv.name + ']' : ''}`; }).join(', '),
+  const defs = P.story.statDefs.filter((d) => s.stats[d.id]);
+  return [defs.length && 'Stats: ' + defs.map((d) => { const x = s.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(s, d)); if (d.graded || isLadder(d)) return `${d.name} ${statShow(s, d)}`; return `${d.name} ${statShow(s, d)}${d.unit ? ' ' + d.unit : ''}${x.mod ? ` (base ${x.base}, ${x.mod > 0 ? '+' : ''}${x.mod})` : ''}${lv?.name ? ' [' + lv.name + ']' : ''}`; }).join(', '),
     s.skills.length && 'Skills: ' + s.skills.map((k) => `${k.name}${k.desc ? ' (' + k.desc + ')' : ''}`).join('; '),
     hasMoney() && s.money != null && 'Money: ' + fmtMoney(s.money),
     s.items.length && 'Items: ' + s.items.map((k) => `${k.name}${(k.qty ?? 1) !== 1 ? ' ×' + k.qty : ''}${k.desc ? ' (' + k.desc + ')' : ''}`).join('; '),
     ...s.custom.filter((x) => x.text).map((x) => `${x.title || 'Notes'}: ${x.text}`)].filter(Boolean).join('\n');
 }
 function statLevelPrompts(s) {
-  return P.story.statDefs.map((d) => { const lv = levelFor(d.levels, statEff(s, d)); return lv?.prompt ? `${d.name} (${lv.name || 'level'}): ${lv.prompt}` : ''; }).filter(Boolean).join('\n');
+  return P.story.statDefs.filter((d) => s.stats[d.id]).map((d) => { const lv = levelFor(d.levels, statEff(s, d)); return lv?.prompt ? `${d.name} (${lv.name || 'level'}): ${lv.prompt}` : ''; }).filter(Boolean).join('\n');
 }
 
 /* ---------- what the narrator is told about changes ---------- */
@@ -83,7 +96,7 @@ function changeFormat() {
   const defs = P.story.statDefs;
   return `Also add these to the STATUS JSON when, and only when, something changed this scene:
 "rel":[{"id":"character_id","delta":2,"blurb":"one emoji + a bond label of 14 characters or less, e.g. 🙂 Light liking (see Narrator rules)","why":"what caused it"}] for a real shift in how a character feels about the player. delta is a whole number from -${CAP} to +${CAP}; check it every scene for each character present: time together that goes well (a shared meal, fighting side by side, real help, a good talk, a kindness) earns +1 or +2, a big moment more, friction or a slight costs. A companion who spends long stretches with the player should warm up (or cool) over time, not stay frozen; a scene where nothing happened between them moves nobody.
-${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","delta":1,"why":"what earned it"}] when the player has earned growth through the story (training, a hard fight, real practice). You award growth; the player never spends points. Stat ids: ${defs.map((d) => `${d.id} (${d.name}, ${maxOf(d) === Infinity ? 'no cap' : d.min + '-' + d.max}${stepOf(d) !== CAP ? ', change up to ±' + stepOf(d) + ' per scene' : ''}${d.pool ? ', has a current value: delta changes the maximum' : ''})`).join(', ')}.${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join('/')}, spending or restoring the current amount (a spell's mana cost, a wound, rest, a potion) uses "cur" instead of delta: {"who":"player","stat":"${defs.find((d) => d.pool).id}","cur":-25,"why":"cast Ember Orb"}; it can't go below 0 or above the maximum. Track it every scene: each spell, enchantment, ward or technique that draws on mana costs something, sized to its scale (a light orb a few points, a big blast far more), and wounds cost HP; a night's sleep or real rest restores them (a positive cur).` : ''} who can also be a character id. delta from -${CAP} to +${CAP} unless a stat says otherwise, usually small.\n` : ''}"skills":[{"who":"player","op":"add","name":"…","desc":"…"}] when the player truly learns or masters a new skill or technique (op: add, update or remove).
+${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","delta":1,"why":"what earned it"}] when the player has earned growth through the story (training, a hard fight, real practice). You award growth; the player never spends points. Stat ids: ${defs.map((d) => d.graded ? `${d.id} (${d.name}, graded, progress up to ±${stepOf(d)} per scene)` : `${d.id} (${d.name}, ${maxOf(d) === Infinity ? 'no cap' : d.min + '-' + d.max}${stepOf(d) !== CAP ? ', change up to ±' + stepOf(d) + ' per scene' : ''}${d.pool ? ', has a current value: delta changes the maximum' : ''})`).join(', ')}.${defs.some((d) => d.graded) ? ` Graded stats have no number: they show a letter grade and progress to the next one, e.g. C[5/100]. For them delta is progress points out of 100, sized to the effort and the player's talent (a light drill 1-3, a hard session or a real fight more); the grade rises by itself at 100. In the story, speak of grades, never points.` : ''}${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join('/')}, spending or restoring the current amount (a spell's mana cost, a wound, rest, a potion) uses "cur" instead of delta: {"who":"player","stat":"${defs.find((d) => d.pool).id}","cur":-25,"why":"cast Ember Orb"}; it can't go below 0 or above the maximum. Track it every scene: each spell, enchantment, ward or technique that draws on mana costs something, sized to its scale (a light orb a few points, a big blast far more), and wounds cost HP; a night's sleep or real rest restores them (a positive cur).` : ''} who can also be a character id. delta from -${CAP} to +${CAP} unless a stat says otherwise, usually small.\n` : ''}"skills":[{"who":"player","op":"add","name":"…","desc":"…"}] when the player truly learns or masters a new skill or technique (op: add, update or remove).
 "items":[{"who":"player","op":"add","name":"…","desc":"…","qty":1}] when the player gains, uses up or loses an item (op: add, remove or update).
 ${hasMoney() ? `"money":[{"who":"player","delta":-0.5,"why":"what it was for"}] whenever money actually changes hands: buying, paying, earning, a reward, a fine, a gift. ${denomsOf().length > 1 ? `delta is negative when spending; add "unit" with one of ${denomsOf().map((d) => `"${d.sym}" (${d.name || d.sym}, ${d.per === 1 ? 'the main coin' : d.per + ' to one ' + denomsOf().find((x) => x.per === 1)?.sym})`).join(', ')}, e.g. {"who":"player","delta":-12,"unit":"${denomsOf()[denomsOf().length - 1].sym}","why":"a meal"}` : `delta is in ${P.story.currency.name || P.story.currency.symbol} (${P.story.currency.symbol || ''}), may have up to 2 decimals, and is negative when spending`}. Keep prices consistent with the world${P.story.currency.note ? ` (${P.story.currency.note})` : ''}. The player can't spend money they don't have: if the sheet shows too little, the purchase doesn't happen.
 ` : ''}"custom":[{"who":"player","title":"Rank","text":"the full new line"}] when a line in the character sheet's notes (such as Rank, Title, Affiliation, Quests or Condition) is no longer true: a promotion, a new title or membership, a quest taken, finished or changed, a new condition. Write the whole new line, not just the change.
@@ -116,6 +129,12 @@ function applyChanges(x, at) {
     if (def.pool && s.cur != null && s.delta == null) {
       const before = poolCur(sh, def); st.cur = clamp(before + Math.round(Number(s.cur) || 0), 0, statEff(sh, def));
       const delta = st.cur - before; if (delta) push('stats', { who, stat: def.id, field: 'cur', delta, why: String(s.why || '').slice(0, 140) });
+      continue;
+    }
+    if (def.graded) {
+      const was = lvName(sh, def), delta = gradeSet(st, def, gradeTotal(st, def) + clampDelta(s.delta, stepOf(def))); if (!delta) continue;
+      const now = lvName(sh, def);
+      push('stats', { who, stat: def.id, field: 'pts', delta, ...(now !== was ? { to: now } : {}), why: String(s.why || '').slice(0, 140) });
       continue;
     }
     const field = s.mod != null && s.delta == null ? 'mod' : 'base';
@@ -174,7 +193,7 @@ function setFormat() {
   return `MAKING CHANGES. If, and only if, the player's latest message above asks you to change a relationship value, stat, ${hasMoney() ? 'money, ' : ''}item, skill or sheet line, or tells you how the story is or should go, end your answer with <<<SET>>> on its own line and then one JSON object holding only what they asked for. The app makes the change from that block, and nothing changes without it, so never say something was changed or noted unless the block is there. A question, or a request to wait or not continue yet, needs no block. Do what they ask even if the story hasn't earned it. Earlier notes above may claim changes that never happened: go by the current values in <scene_context>.
 Keys (use "value" for an exact new number, or "add" to raise or lower it by that much, never both):
 "rel":[{"id":"character_id","value":50}]
-${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","value":12}] with stat ids ${defs.map((d) => `${d.id} (${d.name})`).join(', ')}.${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join(' and ')}, "value" and "add" change what is left now; add "max":true to change the maximum instead.` : ''}
+${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","value":12}] with stat ids ${defs.map((d) => `${d.id} (${d.name})`).join(', ')}.${defs.some((d) => d.graded || isLadder(d)) ? ` For ${defs.filter((d) => d.graded || isLadder(d)).map((d) => d.id).join(', ')}, "value" is the name of the grade or tier, e.g. "value":"${(defs.find((d) => d.graded || isLadder(d)).levels[1] || {}).name || 'B-'}"${defs.some((d) => d.graded) ? '; "add" on a graded stat is progress points, 100 to a grade' : ''}.` : ''}${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join(' and ')}, "value" and "add" change what is left now; add "max":true to change the maximum instead.` : ''}
 ` : ''}${hasMoney() ? `"money":[{"who":"player","value":5}] in ${P.story.currency.name || 'the main coin'}.
 ` : ''}"items" or "skills":[{"who":"player","op":"add","name":"…","desc":"…"}] (op: add, remove or update; items may carry "qty").
 "custom":[{"who":"player","title":"Condition","text":"the full new line"}]
@@ -205,7 +224,13 @@ function applySets(x, at) {
       if (st.cur !== before) push('stats', { who, stat: def.id, field: 'cur', delta: st.cur - before, why });
       continue;
     }
-    const before = Number(st.base) || 0, mod = Number(st.mod) || 0, to = target(s, before + mod); if (to == null) continue;
+    const named = levelAt(def, s.value);
+    if (def.graded) {
+      const was = lvName(sh, def), cur = gradeTotal(st, def), to = named != null ? named * 100 : num(s.add) != null ? cur + num(s.add) : null; if (to == null) continue;
+      const delta = gradeSet(st, def, to), now = lvName(sh, def); if (delta) push('stats', { who, stat: def.id, field: 'pts', delta, ...(now !== was ? { to: now } : {}), why });
+      continue;
+    }
+    const before = Number(st.base) || 0, mod = Number(st.mod) || 0, to = named != null ? named : target(s, before + mod); if (to == null) continue;
     st.base = clamp(Math.round(to) - mod, def.min ?? 0, maxOf(def));
     if (st.base !== before) push('stats', { who, stat: def.id, field: 'base', delta: st.base - before, why });
   }
@@ -247,7 +272,7 @@ function undoChanges(d) {
     else { const i = L.findIndex((c) => c.id === n.id); if (i >= 0) L.splice(i, 1); }
   }
   for (const m of arr(d.money).slice().reverse()) { const sh = sheetFor(m.who); sh.money = roundMoney((Number(sh.money) || 0) - m.delta); }
-  for (const s of arr(d.stats).slice().reverse()) { const st = sheetFor(s.who).stats[s.stat]; if (st) st[s.field] = (Number(st[s.field]) || 0) - s.delta; }
+  for (const s of arr(d.stats).slice().reverse()) { const st = sheetFor(s.who).stats[s.stat], df = P.story.statDefs.find((x) => x.id === s.stat); if (st && s.field === 'pts' && df) gradeSet(st, df, gradeTotal(st, df) - s.delta); else if (st) st[s.field] = (Number(st[s.field]) || 0) - s.delta; }
   for (const u of arr(d.custom).slice().reverse()) {
     const L = sheetFor(u.who).custom, i = L.findIndex((y) => String(y.title || '').toLowerCase() === String(u.title).toLowerCase());
     if (u.prev == null) { if (i >= 0) L.splice(i, 1); } else if (i >= 0) L[i].text = u.prev;
@@ -262,6 +287,8 @@ function undoChanges(d) {
 /* "INT +4"; for a pool like mana, its size ("Max mana +40") and what was used ("Mana spent 110") read differently */
 function statChange(s) {
   const def = P.story.statDefs.find((x) => x.id === s.stat), nm = def?.name || s.stat, n = Math.abs(s.delta);
+  if (s.field === 'pts') return s.to ? `${nm} ${s.delta > 0 ? 'rose' : 'fell'} to ${s.to}` : `${nm} ${s.delta > 0 ? '+' : '−'}${n}/100`;
+  if (def && isLadder(def) && s.field === 'base') return `${nm} ${s.delta > 0 ? 'up' : 'down'}${n > 1 ? ' ' + n : ''}`;
   if (def?.pool && s.field === 'cur') return `${nm} ${s.delta > 0 ? 'restored' : /^(hp|health|life|vitality)|hit points/i.test(nm) ? 'lost' : 'spent'} ${n}`;
   if (def?.pool) return `Max ${/^[A-Z]+$/.test(nm) ? nm : nm.toLowerCase()} ${s.delta > 0 ? '+' : '−'}${n}`;
   return `${nm} ${s.delta > 0 ? '+' : '−'}${n}`;
@@ -352,11 +379,11 @@ function sheetModal(title, html, wire) {
 function openSheet(who = 'player') {
   const sh = sheetFor(who);
   const name = who === 'player' ? (persona()?.name || 'You') : (P.story.cast.find((c) => c.id === who)?.name || who);
-  const defs = P.story.statDefs;
+  const defs = P.story.statDefs.filter((d) => sh.stats[d.id]);
   const view = () => `
     ${hasMoney() ? `<div class="row money"><span class="grow"><b>${esc(P.story.currency.name || 'Money')}</b></span><span class="pill g">● ${esc(fmtMoney(sh.money))}</span></div>` : ''}
     ${defs.length ? `<div class="tbl ro"><div class="tr th"><span>Stat</span><span>Base</span><span>Mod</span><span>Eff.</span></div>
-      ${defs.map((d) => { const x = sh.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(sh, d)); return `<div class="tr"><span><b>${esc((d.icon ? d.icon + ' ' : '') + d.name)}</b>${lv?.name ? `<div class="faint small">${esc(lv.name)}</div>` : ''}</span><span>${esc(x.base ?? d.start ?? 0)}</span><span>${x.mod ? (x.mod > 0 ? '+' : '') + x.mod : '—'}</span><span class="eff">${statShow(sh, d)}</span></div>`; }).join('')}</div>` : ''}
+      ${defs.map((d) => { const x = sh.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(sh, d)); return `<div class="tr"><span><b>${esc((d.icon ? d.icon + ' ' : '') + d.name)}</b>${lv?.name && !d.graded && !isLadder(d) ? `<div class="faint small">${esc(lv.name)}</div>` : ''}</span><span>${d.graded || isLadder(d) ? '' : esc(x.base ?? d.start ?? 0)}</span><span>${x.mod ? (x.mod > 0 ? '+' : '') + x.mod : '—'}</span><span class="eff">${statShow(sh, d)}</span></div>`; }).join('')}</div>` : ''}
     <div class="sh">${ICON.bolt} Skills</div>${sh.skills.length ? `<div class="list">${sh.skills.map((k) => `<div class="item"><b>${esc(k.name)}</b>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">None yet. The narrator adds skills as they are earned.</p>'}
     <div class="sh">${ICON.bag} Inventory</div>${sh.items.length ? `<div class="list">${sh.items.map((k) => `<div class="item"><div class="row"><b class="grow">${esc(k.name)}</b><span class="pill">×${esc(k.qty ?? 1)}</span></div>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Empty.</p>'}
     ${sh.custom.filter((x) => x.title || x.text).map((x) => `<div class="sh">${ICON.doc} ${esc(x.title || 'Notes')}</div><p class="pre small">${esc(x.text)}</p>`).join('')}
