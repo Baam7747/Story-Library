@@ -137,6 +137,11 @@ async function applyTranscript(it, onProgress, asCopy) {
     for (const x of r.log || []) if (x && x.why && !log.some((y) => y.why === x.why)) log.push({ delta: Number(x.delta) || 0, why: String(x.why).slice(0, 200), day: x.day || '', at: Date.now() });
     p.rels[id] = { ...prev, log, value: clamp(Number(r.value) || 0, rd.min ?? 0, rd.max ?? 100), blurb: String(r.blurb || '') };
   }
+  const gone = new Set((t.drop || []).map(String));   // lines from an earlier copy that are no longer true
+  if (gone.size) {
+    p.canon = (p.canon || []).filter((x) => !gone.has(x.text));
+    for (const e of Object.values(p.wiki.chars || {})) for (const k of ['known', 'hidden']) if (Array.isArray(e[k])) e[k] = e[k].filter((x) => !gone.has(x));
+  }
   if (t.wiki) {   // what Jim knows about people and places; Claude's copy only adds, never removes
     const w = p.wiki;
     for (const [id, e] of Object.entries(t.wiki.chars || {})) {
@@ -150,13 +155,16 @@ async function applyTranscript(it, onProgress, asCopy) {
   for (const c of t.canon || []) if (!p.canon.some((x) => x.text === c)) p.canon.push({ id: uid('c'), text: c, from: null });
   p.goals = p.goals || [];
   for (const g of t.goals || []) if (!p.goals.some((x) => goalKey(x.text) === goalKey(g))) p.goals.push({ id: uid('g'), text: String(g).slice(0, 160), done: false, src: 'story', at: Date.now(), day: p.status?.date || '' });
+  for (const g of t.done || []) { const x = p.goals.find((y) => goalKey(y.text) === goalKey(g)); if (x && !x.done) { x.done = true; x.doneAt = Date.now(); } }
   if (t.sheet) p.sheets = { ...p.sheets, player: { ...(p.sheets.player || newSheet()), ...t.sheet } };
   for (const [id, list] of Object.entries(t.memories || {})) {   // what each character knows; only adds
     if (!story.cast.some((c) => c.id === id)) continue;
-    const have = (await Store.get(`cm-${p.id}-${id}`).catch(() => null)) || [];
+    const was = (await Store.get(`cm-${p.id}-${id}`).catch(() => null)) || [], have = was.filter((x) => !gone.has(x.text));
     const add = (list || []).filter((m) => m && m.text && !have.some((x) => x.text === m.text)).map((m) => ({ ...newMemory(String(m.text), Number(m.importance) || 2, 'play'), keys: (m.keys || []).map(String), day: p.status?.date || '' }));
-    if (add.length) { await Store.put(`cm-${p.id}-${id}`, [...have, ...add]); if (P.banks) delete P.banks[p.id + ':' + id]; }
+    if (add.length || have.length !== was.length) { await Store.put(`cm-${p.id}-${id}`, [...have, ...add]); if (P.banks) delete P.banks[p.id + ':' + id]; }
   }
+  if (t.wiki) { p.lastArchivist = msgs.length; p.lastAudit = msgs.length; }   // these messages are already in the wiki
+  if (Array.isArray(p.met)) for (const id of Object.keys(t.wiki?.chars || {})) if (!p.met.includes(id) && story.cast.some((c) => c.id === id)) p.met.push(id);
   p.importedFrom = { app: t.app || 'transcript', key: t.key, count: msgs.length, at: Date.now() };
   p.updatedAt = Date.now();
   await putPlay(p);

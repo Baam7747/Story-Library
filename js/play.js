@@ -841,7 +841,7 @@ function infoText() {
   const def = (id) => defs.find((d) => d.id === id);
   const cust = (t) => (sh.custom || []).find((x) => (x.title || '').toLowerCase() === t.toLowerCase())?.text || '-';
   const rels = () => {
-    const met = P.story.cast.filter((c) => hasMet(P.p, c)).map((c) => ({ c, r: relOf(c) })).sort((a, b) => b.r.value - a.r.value).slice(0, 6);
+    const met = P.story.cast.filter((c) => hasMet(P.p, c)).map((c) => ({ c, r: relOf(c) })).sort((a, b) => b.r.value - a.r.value).slice(0, 12);
     return met.length ? met.map(({ c, r }) => `${c.short || c.name} ${r.value}`).join(', ') : '-';
   };
   const st = P.p.status || {};
