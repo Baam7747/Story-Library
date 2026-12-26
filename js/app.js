@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.86';
+const APP_VERSION = '1.10.87';
 const view = () => $('#view');
 let route = 'library';
 
@@ -869,17 +869,17 @@ async function runSelfTest() {
 /* ---------- boot ---------- */
 /* a newer version of the app on the site: offer it here instead of making the player close and reopen */
 const Update = (() => {
-  let last = 0;
-  async function check() {
-    if (Date.now() - last < 60000 || !navigator.onLine) return; last = Date.now();
+  let last = 0, quiet = 0;   // quiet: until when Later was tapped
+  async function check(now) {
+    if ((!now && Date.now() - last < 60000) || Date.now() < quiet || !navigator.onLine) return; last = Date.now();
     const r = await fetch('sw.js?t=' + last, { cache: 'no-store' }).catch(() => null); if (!r || !r.ok) return;
     const v = ((await r.text()).match(/story-library-v([\d.]+)/) || [])[1]; if (!v || v === APP_VERSION) return;
     const n = (x) => x.split('.').reduce((a, y) => a * 1000 + +y, 0); if (n(v) <= n(APP_VERSION)) return;
-    if ($('#upd')) return;
+    const old = $('#upd'); if (old) old.remove();   // one notice at a time, always for the newest version
     const d = document.createElement('div'); d.id = 'upd'; d.setAttribute('role', 'status');
     d.innerHTML = `<span class="grow">Version ${esc(v)} is ready</span><button class="link" data-l>Later</button><button class="btn sm primary" data-u>Update</button>`;
     d.onclick = (e) => {
-      if (e.target.closest('[data-l]')) { d.remove(); last = Date.now() + 1800000; }
+      if (e.target.closest('[data-l]')) { d.remove(); quiet = Date.now() + 1800000; }
       if (e.target.closest('[data-u]')) { if (P.busy) return toast('Wait for the reply to finish.'); location.reload(); }
     };
     document.body.appendChild(d);
