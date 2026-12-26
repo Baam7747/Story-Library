@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.10.79';
+const APP_VERSION = '1.10.80';
 const view = () => $('#view');
 let route = 'library';
 
@@ -71,19 +71,19 @@ function renderLibrary() {
     <p>Every world you play lives here, with its cast, memories and runs, and loads only when you open it.</p>
   </section>`}
   ${rest.length ? `<div class="sec-h" style="margin-top:22px">${ICON.chat} Other playthroughs</div><div class="list">${rest.map((p) => playRow(p, stories.find((s) => s.id === p.storyId))).join('')}</div>` : ''}
-  <div class="row" style="margin-top:22px"><div class="sec-h grow" style="margin:0">${ICON.book} Your stories</div><button class="btn primary" id="newStory">${ICON.plus} New story</button></div>
-  <button class="btn ghost block" id="openNotes" style="margin-top:10px">${ICON.doc} Story notes for Claude</button>
+  <div class="row" style="margin-top:22px"><div class="sec-h grow" style="margin:0">${ICON.book} Your stories</div><button class="btn primary" id="newStory">${ICON.plus} Add new story</button></div>
+  <div id="sbHome"></div>
   <div id="inbox"></div><div id="builtBox"></div><div id="qLib"></div>
   ${stories.length ? `<div class="grid">${cards}</div>` : `
   <div class="card empty">
     <h2 style="font-size:22px">No stories yet</h2>
-    <p class="muted">Tap New story to set one up: its plot, rules, cast and openings.</p>
+    <p class="muted">Tap Add new story to rebuild one from OOC or write your own.</p>
   </div>`}`;
-  renderInbox(); Builder.paintBuilt(); $('#openNotes').onclick = () => goTo('notes');
+  renderInbox(); Builder.paintBuilt(); Builder.paintHome();
   paintQueue(); $('#qLib').onclick = onQueueClick;
   $('#contBtn')?.addEventListener('click', () => openPlay([...Lib.index.plays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].id));
   view().onclick = (e) => { const r = e.target.closest('[data-play]'); if (r) openPlay(r.dataset.play); };
-  $('#newStory').onclick = async () => { const s = await Lib.createStory(); Ed.story = s; Ed.tab = 'profile'; goTo('edit'); };
+  $('#newStory').onclick = () => Builder.add(async () => { const s = await Lib.createStory(); Ed.story = s; Ed.tab = 'profile'; goTo('edit'); });
   $$('[data-open]').forEach((el) => { const open = () => openStory(el.dataset.open); el.onclick = open; el.onkeydown = (e) => { if (e.key === 'Enter') open(); }; });
 }
 
