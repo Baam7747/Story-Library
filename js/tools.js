@@ -19,7 +19,9 @@ async function undoLast() {
   const s = Undo.stack.pop();
   if (!s || !P.p || s.p.id !== P.p.id) return toast('Nothing to undo.');
   const before = total();
+  const ph = P.p.phone;   // undoing a reply doesn't unsend texts; phoneTrim drops what belonged to it
   P.msgs = s.msgs; P.base = s.base; P.p = s.p;
+  if (ph) { P.p.phone = ph; phoneTrim(P.p); }
   await persistFrom(P.base, before);
   toast('Undone: ' + s.label);
   renderFeed(false);
@@ -237,6 +239,7 @@ async function branchFrom(abs) {
     p2.choices = lm.role === 'narrator' && !lm.partial ? (lm.choices || []) : [];
     p2.canon = (src.canon || []).filter((c) => c.from == null || c.from <= abs);
     p2.draft = '';
+    phoneTrim(p2, abs + 1, true);
     markStale(p2, abs + 1, 'rewind');
     const lastN = Math.floor(abs / BLOCK);
     for (let n = 0; n <= lastN; n++) {

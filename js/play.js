@@ -76,7 +76,7 @@ async function delBlock(pid, n) { await Store.del(`pb-${pid}-${n}`); await Store
    pm-<id> core (status, settings, goals, canon, sheets…), and big parts saved only when they change:
    pw-<id> wiki, pq-<id> memory summaries, pr-<id> relationships. Old one-piece records still load and
    are split the next time they're saved. */
-const PARTS = { wiki: 'pw-', memory: 'pq-', rels: 'pr-' };
+const PARTS = { wiki: 'pw-', memory: 'pq-', rels: 'pr-', phone: 'ph-' };
 const SAVED_PARTS = new Map();   // id -> {part: JSON last written}
 async function putPlay(p) {
   const seen = SAVED_PARTS.get(p.id) || {};
@@ -496,6 +496,7 @@ function buildPrompt(history, cont, extra, ooc) {
     /* kept out of the cached part, so adding one doesn't make the whole prompt full price again */
     ['Notes from the player (said out of character; true and in force from now on, over the plot, guideline and direction where they differ; never quote them)', (p.canon || []).filter((c) => c.ooc).map((c) => '- ' + c.text).join('\n')],
     [`${me?.name || 'The player character'}'s goals (open; push one forward when the scene allows, never force or resolve one off-screen)`, goalsText(p)],
+    ['Text messages', ooc ? '' : phoneText(p, spot)],
     ['Direction (narrator only, never shown)', directionNow(p)],
     ['Growth check (narrator only; never mention it or its numbers)', ooc ? '' : growthText(p)],
     ['Old scenes that may matter (word for word from earlier in the story; they already happened. Use their details if the player means them, ignore them if not; only those who were there know them)', oldScenesText(ooc || input)],
@@ -647,6 +648,7 @@ async function narrate(cont = false, extra = '') {
     if (status && typeof status === 'object') applyStatus(nm, status, idx);
     else if (!res.truncated) nm.noStatus = true;
     nm.st = clone(P.p.status);
+    await phoneTick(nm, idx, status).catch((e) => Diag.error('phone.tick', e));
     nm.choices = choices; P.p.choices = choices;
     if (usedGuidance && P.p.settings.guidance === usedGuidance) P.p.settings.guidance = '';
   } catch (e) {
@@ -674,7 +676,7 @@ function applyStatus(nm, status, idx) {
   P.p.status = { ...(P.p.status || {}), ...keep };
   const d = applyChanges(status, idx);
   if (d) nm.d = d;
-  const extra = {}; for (const k of Object.keys(status)) if (!STATUS_KEEP.includes(k) && !['rel', 'relationships', 'stats', 'skills', 'items'].includes(k)) extra[k] = status[k];
+  const extra = {}; for (const k of Object.keys(status)) if (!STATUS_KEEP.includes(k) && !['phone', 'rel', 'relationships', 'stats', 'skills', 'items'].includes(k)) extra[k] = status[k];
   if (Object.keys(extra).length) nm.x = extra;   // story-specific STATUS fields
 }
 /* the narrator sometimes leaves off its STATUS block (time, place, HP/Mana, money, relationships):
@@ -707,6 +709,7 @@ Only record changes the scene actually shows. HP and Mana: spells, skills and ex
   const out = await sample.json([{ role: 'user', content: q }], { model: 'job', job: 'stats' });
   if (!out || typeof out !== 'object' || Array.isArray(out) || !P.msgs.includes(nm) || P.msgs[P.msgs.length - 1] !== nm) return;
   applyStatus(nm, out, idx); nm.st = clone(P.p.status); delete nm.noStatus;
+  await phoneTick(nm, idx, out).catch((e) => Diag.error('phone.tick', e));
   try { await PlayStore.saveBlockOf(idx); await PlayStore.saveMeta(); } catch (_) {}
   renderFeed(false);
 }
@@ -759,7 +762,7 @@ function renderPlay() {
     <button id="toLatest" class="tolatest" aria-label="Back to the latest message" hidden>↓ Latest</button>
     <div id="cmdList" class="cmdlist" hidden></div>
     <div class="cbar ooc-box"><textarea id="say" rows="1" placeholder="What do you do?" aria-label="Your action"></textarea>
-    <div class="crow"><button class="icon-btn slash star" id="starBtn" aria-label="Action (asterisks)" title="Action">✱</button><button class="icon-btn slash" id="slashBtn" aria-label="Commands" title="Commands">/</button><button class="oocbtn" id="oocBtn" aria-pressed="false" title="Out-of-character aside">OOC</button><span class="grow"></span>
+    <div class="crow"><button class="icon-btn slash star" id="starBtn" aria-label="Action (asterisks)" title="Action">✱</button><button class="icon-btn slash" id="slashBtn" aria-label="Commands" title="Commands">/</button><button class="oocbtn" id="oocBtn" aria-pressed="false" title="Out-of-character aside">OOC</button><button class="icon-btn slash phbtn" id="phoneBtn" title="Messages" hidden>📱</button><span class="grow"></span>
     <button class="icon-btn send" id="sendBtn" aria-label="Send">${ICON.send}</button></div></div>
   </div>`;
   /* appears only when far from the end, and only moves the page when tapped */
@@ -797,6 +800,7 @@ function renderPlay() {
     if (sc) { e.stopPropagation(); const i = +sc.closest('[data-i]').dataset.i - P.base; const m = P.msgs[i]; return openScenePanel((m && m.st) || P.p.status || {}); }
     onFeedClick(e);
   });
+  $('#phoneBtn').onclick = () => openPhone(); phoneBadge();
   $('#slashBtn').onclick = () => openCommandSheet();
   $('#cmdList').onclick = (e) => { const b = e.target.closest('[data-cmd]'); if (!b) return; pickCommand(b.dataset.cmd); };
   $('#qPlay').onclick = onQueueClick; paintQueue();
@@ -920,7 +924,7 @@ function renderFeed(stick) {
   const more = start > 0 || P.base > 0;
   const lastPlayerWaiting = !P.busy && P.msgs.length && P.msgs[P.msgs.length - 1].role === 'player';
   feed.innerHTML = (more ? `<button class="btn ghost sm block" data-act="earlier">Load earlier messages</button>` : '')
-    + P.msgs.slice(start).map((m, k) => msgHtml(m, start + k, start + k === P.msgs.length - 1)).join('')
+    + P.msgs.slice(start).map((m, k) => msgHtml(m, start + k, start + k === P.msgs.length - 1) + phoneMark(P.base + start + k + 1)).join('')
     + (lastPlayerWaiting ? `<div class="cut"><span>No reply yet.</span><button class="btn sm primary" data-act="retry">Get the reply</button></div>` : '')
     + '<div id="memWarn"></div>';
   P.streamEl = feed.querySelector('.msg.live .rbody');
@@ -1008,6 +1012,8 @@ function openWho(id, img, cap) {
 function onFeedClick(e) {
   const mb = e.target.closest('[data-mem]');
   if (mb) return runMemory(P.p);
+  const tx = e.target.closest('[data-text]');
+  if (tx) { e.stopPropagation(); return openPhone(tx.dataset.text); }
   const tb = e.target.closest('[data-tool]');
   if (tb) return onTool(tb.dataset.tool, +tb.dataset.i);
   const a = e.target.closest('[data-act]');

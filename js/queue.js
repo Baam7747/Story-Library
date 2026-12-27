@@ -54,6 +54,22 @@ async function onQueueClick(e) {
     } catch (err) { lm.close(); Diag.error('queue.settings', err); toast(err.message || 'That change could not be applied.', 7000); }
     return true;
   }
+  if (it.op === 'phone') {   // text messages in a playthrough: {play | story, set: {on, name, about, open}, contacts: [castId]}
+    try {
+      const ids = Lib.index.plays.filter((x) => (it.play ? x.id === it.play : x.storyId === it.story)).map((x) => x.id), prevs = [];
+      if (!ids.length) throw new Error('That playthrough is not on this device.');
+      for (const id of ids) {
+        const live = P.p && P.p.id === id ? P.p : await PlayStore.meta(id); if (!live) continue;
+        prevs.push([id, clone(live.phone ?? null)]);
+        const h = phoneOf(live); Object.assign(h, clone(it.set || {}));
+        for (const c of it.contacts || []) h.who[c] = h.who[c] || { n: live.msgCount || 0, src: 'you' };
+        await putPlay(live);
+      }
+      Q.items = Q.items.filter((x) => x !== it); await saveQueue(); paintQueue(); phoneBadge(); if (route === 'play') renderFeed(false);
+      undoBar('Text messages updated', async () => { for (const [id, h] of prevs) { const live = P.p && P.p.id === id ? P.p : await PlayStore.meta(id); if (live) { live.phone = h || undefined; await putPlay(live); } } phoneBadge(); toast('Change undone'); });
+    } catch (err) { Diag.error('queue.phone', err); toast(err.message || 'That change could not be applied.', 7000); }
+    return true;
+  }
   if (it.op === 'threads') {
     const lm = loadingModal('Adding the planned storylines…');
     try {

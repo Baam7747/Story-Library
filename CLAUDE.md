@@ -40,6 +40,10 @@ When asked to build a story:
 - `story.pace` (optional) = `{start, steps: [{day, name, stats: {id: grade}, tier, needs}], path: {ladderId: offset}, close, gap, other}`: minimum grades by story day (`D+N`), and how to compare tiers across paths to spot companions falling behind.
 - A card's `playSheet: {key, act: "now"}` sets the current act of a copied playthrough if none is set yet.
 
+### Text messages (`js/phone.js`)
+
+Off in every playthrough until `p.phone.on` is set: Playthrough settings → Text messages, or a card `{"id","op":"phone","play" (or "story"),"why","set":{"on":true,"name":"…","about":"what it is and how it works in this world","open":false},"contacts":["cast ids of the people who have one"]}`. `open: true` means everyone he has met has one (ordinary phones). A card needs app 1.12.0. In Lumencia it stays off until he says Jim has made the magical phone.
+
 ### Copying a playthrough from OOC
 
 When asked to bring in what he has played on OOC, read the episode in Claude in Chrome (read only: never send a message or save a panel there). Then commit `built/<name>.json` as `{"kind":"queue","v":1,"items":[...]}`; the app shows each item as an Apply / Dismiss card.

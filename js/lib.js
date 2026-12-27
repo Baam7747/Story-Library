@@ -42,7 +42,7 @@ const Lib = {
     for (let b = 0; b < n; b++) { await Store.del('pb-' + id + '-' + b); await Store.del('ix-' + id + '-' + b).catch(() => null); }
     const story = meta ? await this.loadStory(meta.storyId).catch(() => null) : null;
     for (const c of (story?.cast || [])) await Store.del(`cm-${id}-${c.id}`);
-    for (const k of ['pm-', 'pw-', 'pq-', 'pr-', 'cx-', 'rp-']) await Store.del(k + id);
+    for (const k of ['pm-', 'pw-', 'pq-', 'pr-', 'ph-', 'cx-', 'rp-']) await Store.del(k + id);
     this.index.plays = this.index.plays.filter((x) => x.id !== id);
     await this.saveIndex();
   },

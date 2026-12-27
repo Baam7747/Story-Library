@@ -51,7 +51,7 @@ const Usage = (() => {
     return out;
   }
   const sum = (rows) => { const r = rows.filter((x) => x.k === 'reply'), b = rows.filter((x) => x.k !== 'reply'), s = (l, f) => l.reduce((a, x) => a + (x[f] || 0), 0); return { n: r.length, avg: s(r, 'c') / (r.length || 1), hit: s(r, 'h') / (s(r, 'i') || 1), miss: r.filter((x) => !x.h).length, bg: s(b, 'c'), total: s(rows, 'c') }; };
-  const KIND = { reply: 'Story reply', archivist: 'Archivist', continuity: 'Continuity check', keywords: 'Keyword ideas', recall: 'Memory picks', chapter: 'Chapter summary', arc: 'Arc summary', saga: 'Story so far', titles: 'Day title', reflection: 'Reflections', stats: 'Stats', choices: 'Suggestions', ooc: 'Out-of-character answer', other: 'Other' };
+  const KIND = { reply: 'Story reply', text: 'Text message', archivist: 'Archivist', continuity: 'Continuity check', keywords: 'Keyword ideas', recall: 'Memory picks', chapter: 'Chapter summary', arc: 'Arc summary', saga: 'Story so far', titles: 'Day title', reflection: 'Reflections', stats: 'Stats', choices: 'Suggestions', ooc: 'Out-of-character answer', other: 'Other' };
   const WHY = { first: 'first message', break: 'after a break', expired: 'the cache expired, your prompt was the same', rules: 'the story or app was updated', model: 'first message on this model', memory: 'story memory was updated', history: 'an earlier message changed', google: "the AI service didn't use its cache" };
   const ago = (m) => m < 60 ? m + ' min' : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}` : Math.floor(m / 1440) + ' d';
   /* how long the service really keeps its cache: only replies whose prompt start was unchanged count */

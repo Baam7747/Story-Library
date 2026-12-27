@@ -438,6 +438,7 @@ function openPlaySettings() {
     ${personas.length > 1 ? field({ personaId: P.p.personaId }, 'Playing as', 'personaId', { kind: 'select', options: personas.map((x) => [x.id, x.name]) }) : ''}
     ${field(st, 'Guidance for the next reply', 'guidance', { kind: 'area', rows: 3, hint: 'Used once, then cleared.', ph: 'e.g. Have Riley bring up the ranking test.' })}
     ${field(st, 'Continue may act for me', 'continueMayAct', { kind: 'toggle', hint: 'When you send an empty message, the narrator continues the scene. With this on it may also have your character take small, in-character actions.' })}
+    <label class="toggle"><input type="checkbox" id="stPhone" ${phoneOn(P.p) ? 'checked' : ''}><span class="sw" aria-hidden="true"></span><span><b>Text messages</b><br><span class="faint small">Adds a 📱 button. Text people who have one in the story, and they answer as themselves.</span></span></label>
     <div class="sh">${ICON.pulse} Background jobs</div>
     ${field(st, 'Pause all background jobs', 'paused', { kind: 'toggle', hint: 'Summaries, the wiki and memories stop updating until you turn this off.' })}
     <div class="row">${field(st, 'Archivist every … replies', 'archivistEvery', { kind: 'number', cls: 'grow' })}${field(st, 'Checks and ideas every … replies', 'auditEvery', { kind: 'number', cls: 'grow' })}</div>
@@ -451,6 +452,7 @@ function openPlaySettings() {
     const pill = $('#modelBtn span'); if (pill) pill.textContent = modelShort(); await PlayStore.saveMeta();
   });
 
+  $('#stPhone', w).onchange = (e) => { phoneOf(P.p).on = e.target.checked; changed = true; phoneBadge(); };
   bindForm($('.mbody', w), st, (path, v) => { changed = true; if (path === 'personaId') { P.p.personaId = v; delete st.personaId; } });
   $('.mbody', w).addEventListener('change', (e) => {
     const j = e.target.closest('[data-job]'), jm = e.target.closest('[data-jobmodel]');

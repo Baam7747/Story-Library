@@ -528,6 +528,25 @@ html.stuck body.playing main#view>.composer{padding-bottom:6px}
 .urow{padding:9px 2px;border-bottom:1px solid var(--line)}
 #unote.dim{opacity:.5} #unote{width:100%;min-height:200px;font-size:16px} .nth{margin:20px 0 8px;font-size:14px;color:var(--muted)}
 div.field .hint{display:block;margin:6px 0 14px}.mpick{margin-top:6px;justify-content:flex-start;text-align:left}.mprow{display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%;text-align:left;border:0;cursor:pointer;color:inherit;font:inherit;background:var(--card2);border-radius:14px;padding:12px 14px;margin:0 0 6px;min-height:48px}.mprow b{font-weight:700;min-width:0;overflow-wrap:anywhere}.mprow span{flex:none}.mprow.on{box-shadow:inset 0 0 0 2px var(--pink)}#mpQ{width:100%;font-size:16px}
+/* messages inside the story */
+.phbtn{position:relative;font-size:19px;line-height:1} .phbtn[hidden]{display:none!important} .ooc-box.compact:has(.phbtn:not([hidden])) #starBtn{display:none}
+.pbadge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#e5484d;color:#fff;font-size:11px;font-weight:900;line-height:1} .phbtn .pbadge{position:absolute;top:0;right:0}
+.pmark{display:block;margin:-6px auto 18px;border:0;border-radius:999px;padding:7px 14px;min-height:34px;background:rgba(125,211,252,.1);color:var(--sky);font-weight:800;font-size:13px;cursor:pointer}
+.phcard{height:min(86dvh,760px);max-height:none!important;padding:0!important;gap:0!important;display:flex!important;flex-direction:column;overflow:hidden!important}
+.phead{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--line)} .phead h3{margin:0} .phead .grow{flex:1;min-width:0}
+.phwho{display:flex;align-items:center;gap:10px;flex:1;min-width:0;font-size:17px}
+.pface{flex:none;width:46px;height:46px;border-radius:50%;object-fit:cover;object-position:50% 12%;background:#2f3b4d;display:grid;place-items:center;font-weight:900} .phwho .pface{width:36px;height:36px} .pface.big{width:92px;height:92px;font-size:34px}
+.phlist{flex:1;overflow:auto;overscroll-behavior:contain;padding:12px 14px calc(18px + env(safe-area-inset-bottom));display:grid;gap:8px;align-content:start}
+.phrow{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 10px;border:0;border-radius:14px;background:transparent;color:var(--ink);text-align:left;font:inherit;cursor:pointer} .phrow:hover,.phrow:active{background:rgba(255,255,255,.05)} .phrow .grow{flex:1;min-width:0;display:grid}
+.phlast{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .phlast.new{color:var(--ink);font-weight:800}
+.phtick{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line2);display:grid;place-items:center;font-weight:900;font-size:14px} .phrow[aria-pressed=true] .phtick,.phrow:disabled .phtick{background:#2b6cb0;box-shadow:none;color:#fff}
+.phplan{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:12px;padding:10px 12px;background:rgba(125,211,252,.1);color:var(--ink);text-align:left;font:inherit;font-size:14px} .phplan .grow{flex:1;min-width:0} .phstrip .phplan{border-radius:0}
+.phfeed{flex:1;overflow:auto;overscroll-behavior:contain;padding:14px;display:flex;flex-direction:column;gap:6px}
+.bub{max-width:80%;padding:9px 14px;border-radius:18px;font-size:16px;line-height:1.4;overflow-wrap:anywhere} .bub.me{align-self:flex-end;background:#1f5fae;color:#fff;border-bottom-right-radius:6px} .bub.them{align-self:flex-start;background:#2c2c32;color:#f1f1f4;border-bottom-left-radius:6px}
+.phtime{align-self:center;color:var(--faint);font-size:12px;font-weight:700;margin:10px 0 2px} .phnote{align-self:center;text-align:center;color:var(--muted);font-size:13px;padding:4px 10px} .phnote.err{color:var(--bad)}
+.phempty{margin:auto;display:grid;justify-items:center;gap:10px;color:var(--muted)}
+.dots{display:flex;gap:5px;padding:14px} .dots i{width:7px;height:7px;border-radius:50%;background:#9a9aa5;animation:phd 1.1s infinite} .dots i:nth-child(2){animation-delay:.15s} .dots i:nth-child(3){animation-delay:.3s} @keyframes phd{0%,60%,100%{opacity:.3}30%{opacity:1}}
+.phbar{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);margin:0} .phbar input{flex:1;min-width:0;border:0;border-radius:999px;padding:12px 16px;font-size:16px;background:rgba(255,255,255,.07);color:var(--ink)} .phbar .icon-btn.send{width:44px;height:44px}
 </style>
 <div id="app">
   <header class="topbar" id="topbar">
@@ -553,6 +572,7 @@ div.field .hint{display:block;margin:6px 0 14px}.mpick{margin-top:6px;justify-co
 <script src="js/play.js"></script>
 <script src="js/progress.js"></script>
 <script src="js/plan.js"></script>
+<script src="js/phone.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/memory.js"></script>
 <script src="js/wiki.js"></script>
