@@ -93,6 +93,20 @@ function growthOf(p) {
   }).filter(Boolean);
   return { day, next, rows, ready };
 }
+/* narrators tend to repeat the small gains of earlier replies, so the app holds the minimum itself: a gain is never below the
+   story's floor, and part of what he is behind is added on top (more when the scene skipped days). Never lowers a gain */
+function pacedGain(p, d, delta, at) {
+  const pace = P.story?.pace, n = Number(delta) || 0;
+  if (!pace?.steps?.length || n <= 0 || !gradeTotal(sheetFor('player').stats[d.id] || {}, d)) return delta;
+  let v = Math.max(n, pace.floor ?? 15);
+  const row = growthOf(p)?.rows.find((r) => r.d.id === d.id), short = row ? row.now - row.have - v : 0;
+  if (short > 0) {
+    const day = storyDay(p); let was = day;
+    for (let i = Math.min(P.msgs.length, (at ?? Infinity) - P.base) - 1; i >= 0; i--) { const x = storyDay({ status: P.msgs[i]?.st }); if (P.msgs[i]?.role === 'narrator' && x != null) { was = x; break; } }
+    v += Math.min(short, 25 + 20 * Math.max(0, day - was));
+  }
+  return Math.round(v);
+}
 /* the highest step on any path, on one scale (a 7-Circle mage equals a Master Initiate) */
 function rankOf(sh) {
   const path = P.story?.pace?.path || {}; let top = 0;

@@ -149,7 +149,7 @@ function applyChanges(x, at) {
       continue;
     }
     if (def.graded) {
-      const was = lvName(sh, def), delta = gradeSet(st, def, gradeTotal(st, def) + clampDelta(s.delta, stepOf(def))); if (!delta) continue;
+      const was = lvName(sh, def), delta = gradeSet(st, def, gradeTotal(st, def) + clampDelta(who === 'player' ? pacedGain(P.p, def, s.delta, at) : s.delta, stepOf(def))); if (!delta) continue;
       const now = lvName(sh, def);
       push('stats', { who, stat: def.id, field: 'pts', delta, ...(now !== was ? { to: now } : {}), why: String(s.why || '').slice(0, 140) });
       continue;
