@@ -4,7 +4,7 @@ Run `git fetch` and `git reset --hard origin/main` in the clone first.
   read_save.py <clone> list                       when it was saved, and every playthrough
   read_save.py <clone> msgs <play> [from] [to]    messages as text (from -4 = the last four)
   read_save.py <clone> find <play> <regex>        lines that match, with message numbers
-  read_save.py <clone> get <record> [a.b.0.c]     one record or part of it: pm-<play> (scores, sheet, status), pw-<play> (wiki, canon), st-<story>,
+  read_save.py <clone> get <record> [a.b.0.c]     one record or part of it: pm-<play> (scores, sheet, canon, status), pw-<play> (wiki), st-<story>,
                                                   cm-<play>-<cast> (memories), usage-<month>, lib ...
   read_save.py <clone> keys [part of a name]      names and sizes of the records"""
 import json, os, re, sys, time, urllib.parse
