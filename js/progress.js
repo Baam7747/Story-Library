@@ -37,6 +37,18 @@ function initSheet(src, cast) {   // cast: a stat nobody stated stays unknown in
   if (hasMoney() && s.money == null) s.money = Number(P.story.currency.start) || 0;
   return s;
 }
+/* a skill's name without its grade or level, so "Swordsmanship (E)" is the same skill as "Swordsmanship (E-)" */
+const RX_SKILL_GRADE = /\s*(?:[([]\s*(?:(?:rank|grade|lv\.?|level)\s*)?(?:[sS]{1,3}|[a-fA-F]|\d+)[+-]?(?:\s*rank)?\s*[)\]]|\blv\.?\s*\d+|\blevel\s*\d+)\s*$/i;
+const skillKey = (n) => String(n || '').replace(RX_SKILL_GRADE, '').trim().toLowerCase() || String(n || '').trim().toLowerCase();
+/* the same skill listed at two grades becomes one: the newer entry, in the older one's place */
+function mergeSkills(p) {
+  for (const sh of Object.values(p.sheets || {})) {
+    if (!sh?.skills?.length) continue;
+    const at = new Map(), out = [];
+    for (const k of sh.skills) { const key = skillKey(k.name); if (at.has(key)) { const o = out[at.get(key)]; out[at.get(key)] = { ...o, ...k, desc: k.desc || o.desc }; } else { at.set(key, out.length); out.push(k); } }
+    sh.skills = out;
+  }
+}
 function sheetFor(who) {
   P.p.sheets = P.p.sheets || {};
   if (!P.p.sheets[who]) {
@@ -163,15 +175,18 @@ function applyChanges(x, at) {
   }
   for (const [kind, list] of [['skills', x.skills], ['items', x.items]]) {
     for (const k of arr(list)) {
-      const who = whoKey(k.who); const name = String(k.name || '').trim(); if (!who || !name) continue;
+      const who = whoKey(k.who); let name = String(k.name || '').trim(); if (!who || !name) continue;
       const sh = sheetFor(who), L = sh[kind];
-      const i = L.findIndex((e) => e.name.toLowerCase() === name.toLowerCase());
+      let i = L.findIndex((e) => e.name.toLowerCase() === name.toLowerCase());
+      if (i < 0 && kind === 'skills') i = L.findIndex((e) => skillKey(e.name) === skillKey(name));   // same skill at another grade
       const prev = i >= 0 ? clone(L[i]) : null;
       const op = String(k.op || 'add').toLowerCase();
       if (op === 'remove') {
         if (i < 0) continue;
+        name = L[i].name;
         if (kind === 'items' && (L[i].qty ?? 1) > 1 && k.qty && k.qty < L[i].qty) L[i].qty -= k.qty; else L.splice(i, 1);
       } else if (i >= 0) {
+        if (kind === 'skills') { if (RX_SKILL_GRADE.test(name)) L[i].name = name; else name = L[i].name; }   // a rise in grade; a name without one keeps the grade it had
         if (k.desc) L[i].desc = String(k.desc);
         if (kind === 'items') L[i].qty = op === 'add' ? (L[i].qty ?? 1) + (Number(k.qty) || 1) : (Number(k.qty) || L[i].qty);
       } else {
@@ -297,7 +312,7 @@ function undoChanges(d) {
   for (const kind of ['skills', 'items']) {
     for (const k of arr(d[kind]).slice().reverse()) {
       const L = sheetFor(k.who)[kind]; const i = L.findIndex((e) => e.name.toLowerCase() === k.name.toLowerCase());
-      if (k.prev) { if (i >= 0) L[i] = k.prev; else L.push(k.prev); } else if (i >= 0) L.splice(i, 1);
+      if (k.prev) { if (i >= 0) L[i] = k.prev; else L.push(k.prev); } else if (i >= 0 && !(kind === 'skills' && k.op === 'update')) L.splice(i, 1);
     }
   }
 }

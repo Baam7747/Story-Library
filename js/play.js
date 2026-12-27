@@ -150,6 +150,7 @@ async function openPlayInner(id) {
   const last = Math.max(0, Math.ceil(p.msgCount / BLOCK) - 1);
   const first = Math.max(0, last - 7);              // eight blocks: enough raw history for a 150k-token context
   const blocks = await Promise.all(Array.from({ length: last - first + 1 }, (_, k) => PlayStore.block(id, first + k)));
+  mergeSkills(p);
   Object.assign(P, { p, story, msgs: blocks.flat(), base: first * BLOCK, shown: SHOW_STEP, busy: false, ctl: null, cmap: castMap(story), usage: null });
   P.recallPick = {};
   route = 'play'; setNav('library'); render();
