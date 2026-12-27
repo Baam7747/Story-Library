@@ -241,7 +241,7 @@ function toOOC(text) {
     return line.replace(/^\*(.+)\*$/, '$1');
   }).join('\n');
 }
-const fmtNote = (t) => String(t || '').replace(/`?Full Name┃｢(?:line|what they say)｣`?/g, '💬 Name | "line"').replace(/┃｢/g, ' | "').replace(/｣/g, '"');
+const fmtNote = (t) => String(t || '').replace(/,? by at most 5,/g, ', sized as the output format says,')   /* older guidelines had a flat limit */.replace(/`?Full Name┃｢(?:line|what they say)｣`?/g, '💬 Name | "line"').replace(/┃｢/g, ' | "').replace(/｣/g, '"');
 
 /* ---------- the reader ---------- */
 const RX_IMG = /^\[\[img\s+([\w-]+)\s+([\w-]+)\s*\]\]$/i;
@@ -508,7 +508,7 @@ function buildPrompt(history, cont, extra, ooc) {
     if (m.role === 'narrator' && m.st) {
       const st = {}; for (const k of STATUS_KEEP) if (m.st[k] !== undefined) st[k] = m.st[k];
       const d = m.d || {};   // the changes it recorded, in the shape it writes them
-      if (d.rel) st.rel = d.rel.map((r) => ({ id: r.id, delta: r.delta, blurb: r.blurb, why: r.why }));
+      if (d.rel) st.rel = d.rel.map((r) => ({ id: r.id, delta: r.delta, ...(Math.abs(r.delta) > REL_BIG ? { size: 'life' } : Math.abs(r.delta) > CAP ? { size: 'big' } : {}), blurb: r.blurb, why: r.why }));
       if (d.stats) st.stats = d.stats.map((x) => ({ who: x.who, stat: x.stat, [x.field === 'cur' ? 'cur' : 'delta']: x.delta, why: x.why }));
       for (const k of ['skills', 'items']) if (d[k]) st[k] = d[k].map((x) => ({ who: x.who, op: x.op, name: x.name }));
       if (d.money) st.money = d.money.map((x) => ({ who: x.who, delta: x.delta, why: x.why }));

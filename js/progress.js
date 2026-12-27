@@ -3,9 +3,10 @@
    STEP 5: relationships, stats and playthrough settings
    - relationship = number + short blurb per character, level prompts, change log
    - narrator awards stat growth, skills and items (the player never spends points)
-   - every change is capped at ±5 and recorded on the message (msg.d) so it can be undone
+   - every change is capped (±5; a relationship can jump further, see relCap) and recorded on the message (msg.d) so it can be undone
    ========================================================= */
 const CAP = 5;
+const REL_BIG = 15, REL_LIFE = 30;   // the most one scene can move a relationship: a turning point, a life saved
 const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
 
 /* ---------- relationships ---------- */
@@ -106,7 +107,7 @@ function statLevelPrompts(s) {
 function changeFormat() {
   const defs = P.story.statDefs;
   return `Also add these to the STATUS JSON when, and only when, something changed this scene:
-"rel":[{"id":"character_id","delta":2,"blurb":"one emoji + a bond label of 14 characters or less, e.g. 🙂 Light liking (see Narrator rules)","why":"what caused it"}] for a real shift in how a character feels about the player. delta is a whole number from -${CAP} to +${CAP}; check it every scene for each character present: time together that goes well (a shared meal, fighting side by side, real help, a good talk, a kindness) earns +1 or +2, a big moment more, friction or a slight costs. A companion who spends long stretches with the player should warm up (or cool) over time, not stay frozen; a scene where nothing happened between them moves nobody.
+"rel":[{"id":"character_id","delta":2,"blurb":"one emoji + a bond label of 14 characters or less, e.g. 🙂 Light liking (see Narrator rules)","why":"what caused it"}] for a real shift in how a character feels about the player. delta is a whole number sized to what happened, up or down. Check it every scene for each character present: time together that goes well (a shared meal, fighting side by side, real help, a good talk, a kindness) earns +1 or +2, a moment that stands out +3 to +${CAP}, friction or a slight costs as much. Anything over ${CAP} is for a big moment and needs "size": "size":"big" (6 to ${REL_BIG}) for a turning point between them, such as taking a serious risk for her, keeping a promise that cost him, a deep secret trusted to him, or a real humiliation or broken trust; "size":"life" (20 to ${REL_LIFE}) only when he truly saves her life or the life of someone she loves, or does something just as life-changing, and the same downward for a true betrayal. Give it once, in the scene where it happens, to the people it happened to; someone who only watched moves far less. A proud or guarded character may show little, but the number still moves. Don't make danger or drama just to earn a jump. A companion who spends long stretches with the player should warm up (or cool) over time, not stay frozen; a scene where nothing happened between them moves nobody.
 ${defs.length ? `"stats":[{"who":"player","stat":"${defs[0].id}","delta":1,"why":"what earned it"}] when the player has earned growth through the story (training, a hard fight, real practice). You award growth; the player never spends points. Stat ids: ${defs.map((d) => d.graded ? `${d.id} (${d.name}, graded, progress up to ±${stepOf(d)} per scene)` : `${d.id} (${d.name}, ${maxOf(d) === Infinity ? 'no cap' : d.min + '-' + d.max}${stepOf(d) !== CAP ? ', change up to ±' + stepOf(d) + ' per scene' : ''}${d.pool ? ', has a current value: delta changes the maximum' : ''})`).join(', ')}.${defs.some((d) => d.graded) ? ` Graded stats have no number: they show a letter grade and progress to the next one, e.g. C[5/100]. For them delta is progress points out of 100, sized to the effort and the player's talent (a light drill 1-3, a hard session or a real fight more); the grade rises by itself at 100. In the story, speak of grades, never points.` : ''}${defs.some((d) => d.pool) ? ` For ${defs.filter((d) => d.pool).map((d) => d.id).join('/')}, spending or restoring the current amount (a spell's mana cost, a wound, rest, a potion) uses "cur" instead of delta: {"who":"player","stat":"${defs.find((d) => d.pool).id}","cur":-25,"why":"cast Ember Orb"}; it can't go below 0 or above the maximum. Track it every scene: each spell, enchantment, ward or technique that draws on mana costs something, sized to its scale (a light orb a few points, a big blast far more), and wounds cost HP; a night's sleep or real rest restores them (a positive cur).` : ''} who can also be a character id. delta from -${CAP} to +${CAP} unless a stat says otherwise, usually small.\n` : ''}"skills":[{"who":"player","op":"add","name":"…","desc":"…"}] when the player truly learns or masters a new skill or technique (op: add, update or remove).
 "items":[{"who":"player","op":"add","name":"…","desc":"…","qty":1}] when the player gains, uses up or loses an item (op: add, remove or update).
 ${hasMoney() ? `"money":[{"who":"player","delta":-0.5,"why":"what it was for"}] whenever money actually changes hands: buying, paying, earning, a reward, a fine, a gift. ${denomsOf().length > 1 ? `delta is negative when spending; add "unit" with one of ${denomsOf().map((d) => `"${d.sym}" (${d.name || d.sym}, ${d.per === 1 ? 'the main coin' : d.per + ' to one ' + denomsOf().find((x) => x.per === 1)?.sym})`).join(', ')}, e.g. {"who":"player","delta":-12,"unit":"${denomsOf()[denomsOf().length - 1].sym}","why":"a meal"}` : `delta is in ${P.story.currency.name || P.story.currency.symbol} (${P.story.currency.symbol || ''}), may have up to 2 decimals, and is negative when spending`}. Keep prices consistent with the world${P.story.currency.note ? ` (${P.story.currency.note})` : ''}. The player can't spend money they don't have: if the sheet shows too little, the purchase doesn't happen.
@@ -118,6 +119,11 @@ Let each character's relationship value, level and the player's sheet shape how 
 function clampDelta(v, cap = CAP) { const n = Math.round(Number(v) || 0); return Math.max(-cap, Math.min(cap, n)); }
 const stepOf = (def) => Math.max(1, Number(def?.step) || CAP);
 function whoKey(w) { if (!w || /^(player|you|me)$/i.test(w) || (persona() && String(w).toLowerCase() === persona().name.toLowerCase())) return 'player'; return findChar(w)?.id || null; }
+/* how far one scene may move a relationship. A jump needs its size named, and the same character can't jump again right away */
+function relCap(r, R, at) {
+  const size = String(r.size || '').toLowerCase(), cap = /life/.test(size) ? REL_LIFE : /big|turn/.test(size) ? REL_BIG : CAP;
+  return cap > CAP && R.log.some((l) => Math.abs(l.delta) > CAP && l.why !== 'You asked' && at - l.at >= 0 && at - l.at < (Math.abs(l.delta) > REL_BIG ? 8 : 4)) && cap < REL_LIFE ? CAP : cap;
+}
 function applyChanges(x, at) {
   const d = {};
   const push = (k, v) => (d[k] = d[k] || []).push(v);
@@ -125,7 +131,7 @@ function applyChanges(x, at) {
   for (const r of arr(x.rel || x.relationships)) {
     const c = findChar(r.id || r.name); if (!c) continue;
     const R = relOf(c), before = R.value, prevBlurb = R.blurb;
-    R.value = clamp(before + clampDelta(r.delta), sc.min, sc.max);
+    R.value = clamp(before + clampDelta(r.delta, relCap(r, R, at)), sc.min, sc.max);
     if (r.blurb) R.blurb = String(r.blurb).slice(0, 160);
     const delta = R.value - before;
     if (!delta && R.blurb === prevBlurb) continue;
