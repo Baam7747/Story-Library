@@ -149,7 +149,7 @@ async function applyTranscript(it, onProgress, asCopy) {
       const cur = w.chars[id] = w.chars[id] || { known: [], hidden: [] };
       for (const k of ['known', 'hidden']) for (const x of e[k] || []) if (!cur[k].includes(x)) cur[k].push(x);
     }
-    for (const k of ['side', 'places']) for (const x of t.wiki[k] || []) { const i = w[k].findIndex((y) => y.name === x.name); if (i >= 0) w[k][i] = x; else w[k].push(x); }
+    for (const k of ['side', 'places']) for (const x of t.wiki[k] || []) { const i = w[k].findIndex((y) => y.name === x.name); const y = { name: x.name, desc: x.desc || x.text || '' }; if (i >= 0) w[k][i] = y; else w[k].push(y); }
     for (const k of ['log', 'menu']) for (const x of t.wiki[k] || []) if (!w[k].some((y) => y.text === x.text)) w[k].push(x);
   }
   for (const c of t.canon || []) if (!p.canon.some((x) => x.text === c)) p.canon.push({ id: uid('c'), text: c, from: null });
@@ -253,6 +253,17 @@ async function applyStoryEdits(it) {
   s.rev = (s.rev || 1) + 1;
   await Lib.saveStory(s);
   if (P.story && P.story.id === s.id) { P.story = s; P.cmap = castMap(s); }
+  /* what the player knows, added to that playthrough's wiki: {playSheet: {key, wiki: {chars: {id: {known, hidden}}, side, places}}} */
+  if (pc && ps.wiki) {
+    const live = P.p && P.p.id === pc.id ? P.p : await PlayStore.meta(pc.id), w = wikiOf(live);
+    for (const [id, e] of Object.entries(ps.wiki.chars || {})) {
+      if (!s.cast.some((c) => c.id === id)) continue;
+      const cur = w.chars[id] = w.chars[id] || { known: [], hidden: [] };
+      for (const k of ['known', 'hidden']) for (const x of e[k] || []) if (!(cur[k] = cur[k] || []).includes(x)) cur[k].push(x);
+    }
+    for (const k of ['side', 'places']) for (const x of ps.wiki[k] || []) { const y = w[k].find((z) => z.name === x.name); if (y) y.desc = x.desc; else w[k].push({ name: x.name, desc: x.desc }); }
+    await putPlay(live);
+  }
   if (pc) {
     const live = P.p && P.p.id === pc.id ? P.p : await PlayStore.meta(pc.id), sh = live && live.sheets && live.sheets.player;
     if (sh) {

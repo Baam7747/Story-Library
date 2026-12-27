@@ -27,6 +27,7 @@ function wikiOf(p) {
   const w = p.wiki = p.wiki || {};
   w.chars = w.chars || {}; w.side = arrU(w.side); w.places = arrU(w.places); w.log = arrU(w.log); w.menu = arrU(w.menu);
   w.titles = w.titles || {}; w.kwSuggest = arrU(w.kwSuggest);
+  for (const l of [w.side, w.places]) for (const x of l) if (x && x.desc == null && x.text) { x.desc = x.text; delete x.text; }   // copies from OOC used "text"
   p.continuity = p.continuity || { issues: [], corrections: [] };
   p.jobState = p.jobState || {};
   p.settings.jobsOff = p.settings.jobsOff || {};
