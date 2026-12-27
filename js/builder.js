@@ -329,12 +329,15 @@ const Builder = (() => {
     }
     if (done.length) await Store.put('sb-seen', [...seen, ...done].slice(-200));
     if (asked) { toast(`Claude checked your answers and needs ${asked} better one${asked === 1 ? '' : 's'}.`, 6000); if (route === 'library') paintHome(); if (route === 'notes') render(); }
-    const built = got.filter((g) => g.path.startsWith('built/')).map((g) => ({ ...g, obj: safeJson(g.text) }));
+    /* oldest first: x.json, x-2.json, x-10.json. Several can arrive at once, and they are applied from top to bottom */
+    const stem = (g) => g.path.replace(/\.json$/, '');
+    const built = got.filter((g) => g.path.startsWith('built/')).sort((a, b) => stem(a).localeCompare(stem(b), 'en', { numeric: true })).map((g) => ({ ...g, obj: safeJson(g.text) }));
     /* playthroughs and changes from Claude ({kind:'queue', items}) become Apply / Dismiss cards */
     let cards = 0;
     for (const g of built.filter((x) => x.obj && x.obj.kind === 'queue' && Array.isArray(x.obj.items))) {
       const cur = (await Store.get('claudeq').catch(() => null)) || [], add = g.obj.items.filter((x) => x && x.id && !cur.some((y) => y.id === x.id));
-      await Store.put('claudeq', [...cur, ...add]); cards += add.length;
+      const gone = new Set(add.flatMap((x) => (Array.isArray(x.replaces) ? x.replaces : [])));   // a newer card takes the place of older ones still waiting
+      await Store.put('claudeq', [...cur, ...add].filter((x) => !gone.has(x.id))); cards += add.length;
       const was = (await Store.get('sb-seen').catch(() => null)) || []; await Store.put('sb-seen', [...was, g.sha].slice(-200));
     }
     if (cards) { await loadQueue(); paintQueue(); toast(`${cards} change${cards === 1 ? '' : 's'} from Claude, ready to apply on the home screen.`, 6000); }
