@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.11.2';
+const APP_VERSION = '1.11.3';
 const view = () => $('#view');
 let route = 'library';
 
@@ -869,18 +869,35 @@ async function runSelfTest() {
 /* ---------- boot ---------- */
 /* a newer version of the app on the site: offer it here instead of making the player close and reopen */
 const Update = (() => {
-  let last = 0, quiet = 0;   // quiet: until when Later was tapped
+  let last = 0, quiet = 0, retry = 0;   // quiet: until when Later was tapped
+  const reg = () => (navigator.serviceWorker ? navigator.serviceWorker.getRegistration().catch(() => null) : Promise.resolve(null));
+  /* resolves when a freshly found version has finished downloading (or failed to) */
+  const settled = (r) => new Promise((ok) => { const w = r.installing; if (!w) return ok(); const f = () => { if (w.state !== 'installing') { w.removeEventListener('statechange', f); ok(); } }; w.addEventListener('statechange', f); setTimeout(ok, 60000); });
   async function check(now) {
     if ((!now && Date.now() - last < 60000) || Date.now() < quiet || !navigator.onLine) return; last = Date.now();
     const r = await fetch('sw.js?t=' + last, { cache: 'no-store' }).catch(() => null); if (!r || !r.ok) return;
-    const v = ((await r.text()).match(/story-library-v([\d.]+)/) || [])[1]; if (!v || v === APP_VERSION) return;
-    const n = (x) => x.split('.').reduce((a, y) => a * 1000 + +y, 0); if (n(v) <= n(APP_VERSION)) return;
+    const v = ((await r.text()).match(/story-library-v([\d.]+)/) || [])[1], n = (x) => x.split('.').reduce((a, y) => a * 1000 + +y, 0); if (!v) return;
+    const g = await reg();
+    if (n(v) <= n(APP_VERSION)) { if (v === APP_VERSION && g && g.waiting) g.waiting.postMessage('use-now'); return; }   // these files are already running: just let the saved copy take over
+    if (g) {   // offer it only once it's downloaded, so one tap is enough
+      if (!g.waiting) { await g.update().catch(() => {}); await settled(g); }
+      if (!g.waiting) { if (retry++ < 12) setTimeout(() => check(true).catch(() => {}), 45000); return; }
+    }
+    retry = 0; show(v);
+  }
+  function show(v) {
     const old = $('#upd'); if (old) old.remove();   // one notice at a time, always for the newest version
     const d = document.createElement('div'); d.id = 'upd'; d.setAttribute('role', 'status');
     d.innerHTML = `<span class="grow">Version ${esc(v)} is ready</span><button class="link" data-l>Later</button><button class="btn sm primary" data-u>Update</button>`;
-    d.onclick = (e) => {
+    d.onclick = async (e) => {
       if (e.target.closest('[data-l]')) { d.remove(); quiet = Date.now() + 1800000; }
-      if (e.target.closest('[data-u]')) { if (P.busy) return toast('Wait for the reply to finish.'); location.reload(); }
+      const b = e.target.closest('[data-u]'); if (!b || b.disabled) return;
+      if (P.busy) return toast('Wait for the reply to finish.');
+      b.disabled = true; b.textContent = 'Updating…';
+      const g = await reg(); let gone = false; const go = () => { if (!gone) { gone = true; location.reload(); } };
+      if (!g || !g.waiting) return go();
+      navigator.serviceWorker.addEventListener('controllerchange', go);
+      g.waiting.postMessage('use-now'); setTimeout(go, 5000);
     };
     document.body.appendChild(d);
   }

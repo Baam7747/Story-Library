@@ -1,6 +1,6 @@
 # Story Library: notes for Claude
 
-A static app (no build step). `js/` holds plain scripts loaded in order by `index.html`. For every release, bump `APP_VERSION` in `js/app.js` and `CACHE` in `sw.js` together. Pushing to `main` publishes the site.
+A static app (no build step). `js/` holds plain scripts loaded in order by `index.html`. For every release, run `python3 release.py <version>` after the last edit: it sets the version in `js/app.js` and `sw.js` and writes each file's fingerprint into `sw.js`. Phones refuse to install a version whose files don't match, so check with `python3 release.py --check` before pushing. A new file must be added to `SHELL` in `sw.js` and to `index.html`. Pushing to `main` publishes the site.
 
 ## Building a story from the owner's notes
 

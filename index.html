@@ -585,11 +585,8 @@ div.field .hint{display:block;margin:6px 0 14px}.mpick{margin-top:6px;justify-co
   };
   check(); addEventListener('resize', check); addEventListener('orientationchange', () => setTimeout(check, 300));
 })();
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  const hadController = !!navigator.serviceWorker.controller;
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || window.SW_TEST)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
-  /* a new version finished downloading: app.js compares version numbers and shows the one update notice if it's really newer */
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && typeof Update !== 'undefined') Update.check(true).catch(() => {}); });
 }
 </script>
 </body>
