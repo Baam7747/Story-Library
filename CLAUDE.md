@@ -44,6 +44,7 @@ When asked to bring in what he has played on OOC, read the episode in Claude in 
 - The app treats copied messages as already read, so its archivist never goes back over them: whatever the copy leaves out of `wiki` stays missing. Give `wiki.chars` an entry for every cast member who appears, even one only seen from afar, and list named side characters and every place visited (`{name, desc}`).
 - In an update, `drop` lists exact lines from the earlier copy that are no longer true (canon, wiki, memories) and `done` lists finished goals.
 - OOC sometimes splits one reply in two (`Continue generating`): join the halves. Leave out blocked replies. Scores, stats and skills come from the INFO box in the replies, and the Memories panel has summaries and the goal. Don't ask OOC for them: it blocks that.
+- To correct what was recorded in his playthrough: `playSheet: {key, fix: {canon: [text], known: {id: [[was, now]]}, memories: {id: [[was, now]]}}}`, with `{"app": "1.11.4", "path": "name", "find": "needs app version 1.11.4"}` as the first edit so an older app refuses the card.
 - Keep OOC's words exactly. Mark estimates (a score OOC did not show) in chat.
 
 ### Lessons from Astra Chronicles (the first story built from a wiki, the OOC page and a playthrough)

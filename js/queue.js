@@ -231,6 +231,7 @@ async function applyStoryEdits(it) {
   const ps = it.playSheet, pc = ps && Lib.index.plays.find((x) => x.importKey === ps.key);
   if (ps && !pc && Q.items.some((x) => x.op === 'transcript' && x.story === it.story)) throw new Error('Apply the playthrough card first, then this one.');
   for (const e0 of edits) {
+    if (e0.app) continue;   // {app: "1.11.4"}: first edit of a card that needs this version or newer; older ones stop here with an error and change nothing
     if (e0.maybe) {   // tidy-up of text he may have changed: skipped when it isn't there
       let t; try { t = getPath(s, idPath(s, e0.path)); } catch (_) { continue; }
       if (typeof t !== 'string') continue;
@@ -253,6 +254,15 @@ async function applyStoryEdits(it) {
   s.rev = (s.rev || 1) + 1;
   await Lib.saveStory(s);
   if (P.story && P.story.id === s.id) { P.story = s; P.cmap = castMap(s); }
+  /* corrects single lines of what was recorded: {playSheet: {key, fix: {canon: [text], known: {id: [[was, now]]}, memories: {id: [[was, now]]}}}}. Lines that aren't there are left alone; now = '' removes one */
+  if (pc && ps.fix) {
+    const live = P.p && P.p.id === pc.id ? P.p : await PlayStore.meta(pc.id), w = wikiOf(live), x = ps.fix;
+    const swap = (t, pairs) => pairs.reduce((a, [was, now]) => a.replace(was, () => now), String(t));
+    for (const [id, pairs] of Object.entries(x.known || {})) for (const k of ['known', 'hidden']) if (w.chars[id]?.[k]) w.chars[id][k] = w.chars[id][k].map((t) => swap(t, pairs).trim()).filter(Boolean);
+    for (const [id, pairs] of Object.entries(x.memories || {})) { const b = await bankOf(live, id); for (const m of b.play) m.text = swap(m.text, pairs).trim(); b.play = b.play.filter((m) => m.text); await saveBank(live, id); }
+    for (const c of x.canon || []) if (!live.canon.some((y) => y.text === c)) live.canon.push({ id: uid('c'), text: c, from: null });
+    await putPlay(live);
+  }
   /* what the player knows, added to that playthrough's wiki: {playSheet: {key, wiki: {chars: {id: {known, hidden}}, side, places}}} */
   if (pc && ps.wiki) {
     const live = P.p && P.p.id === pc.id ? P.p : await PlayStore.meta(pc.id), w = wikiOf(live);
