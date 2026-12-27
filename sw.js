@@ -1,7 +1,7 @@
 /* Offline support: keeps a copy of the app on the phone so it opens without a connection.
    Each version is downloaded completely before it is used, and the app then runs from that copy, so files of two versions
    never mix. The app offers the update once it is ready (Update in js/app.js); otherwise it starts on the next open. Gemini requests always go to the network. */
-const CACHE = 'story-library-v1.12.1';
+const CACHE = 'story-library-v1.12.2';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
   './js/platform.js', './js/providers.js', './js/util.js', './js/diag.js', './js/store.js', './js/schema.js', './js/lib.js', './js/ui.js',
@@ -10,7 +10,7 @@ const SHELL = [
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
 /* fingerprints of this version's files, written by release.py */
-const SUMS = {"./": "dbc48d2c261862ea", "./index.html": "dbc48d2c261862ea", "./manifest.webmanifest": "c078b738c6a934ad", "./js/platform.js": "c0ecc89db64d7a44", "./js/providers.js": "bd793275628826f0", "./js/util.js": "2a86a13cb2d0ac12", "./js/diag.js": "8e29d1a83d41846b", "./js/store.js": "be56c063a85159b5", "./js/schema.js": "c3fff3ade8a49cd7", "./js/lib.js": "4dd4e4a64d783b63", "./js/ui.js": "1ada74dda811b530", "./js/editor.js": "83da7a2bccac4ba3", "./js/play.js": "14961ed39cdf9291", "./js/progress.js": "72cbd3dc0fa98e32", "./js/plan.js": "f1aa9129ff949638", "./js/phone.js": "42dd114fdfda6919", "./js/tools.js": "7693fe2033b76786", "./js/memory.js": "9a43b3d9bc353268", "./js/wiki.js": "54cffd54db238bd2", "./js/commands.js": "3eb8fc790bbb1374", "./js/legacy.js": "481ab64570838209", "./js/queue.js": "e65994252c08a24a", "./js/usage.js": "07721d95a8180a78", "./js/bundles.js": "e04c80295b121739", "./js/wikiui.js": "2267b261865a19b0", "./js/builder.js": "0d9c942983f982b8", "./js/app.js": "0c5a57bd05e857e2", "./icons/icon-192.png": "cc94ca4a863ebac4", "./icons/icon-512.png": "50c1b68630024879", "./icons/apple-touch-icon.png": "248938c3600e1608"};
+const SUMS = {"./": "dbc48d2c261862ea", "./index.html": "dbc48d2c261862ea", "./manifest.webmanifest": "c078b738c6a934ad", "./js/platform.js": "c0ecc89db64d7a44", "./js/providers.js": "bd793275628826f0", "./js/util.js": "2a86a13cb2d0ac12", "./js/diag.js": "8e29d1a83d41846b", "./js/store.js": "be56c063a85159b5", "./js/schema.js": "c3fff3ade8a49cd7", "./js/lib.js": "4dd4e4a64d783b63", "./js/ui.js": "1ada74dda811b530", "./js/editor.js": "83da7a2bccac4ba3", "./js/play.js": "145b73b56e6f9a32", "./js/progress.js": "f1e030663fa504bb", "./js/plan.js": "f1aa9129ff949638", "./js/phone.js": "42dd114fdfda6919", "./js/tools.js": "7693fe2033b76786", "./js/memory.js": "9a43b3d9bc353268", "./js/wiki.js": "54cffd54db238bd2", "./js/commands.js": "3eb8fc790bbb1374", "./js/legacy.js": "481ab64570838209", "./js/queue.js": "e65994252c08a24a", "./js/usage.js": "07721d95a8180a78", "./js/bundles.js": "e04c80295b121739", "./js/wikiui.js": "2267b261865a19b0", "./js/builder.js": "0d9c942983f982b8", "./js/app.js": "d1141b0752353122", "./icons/icon-192.png": "cc94ca4a863ebac4", "./icons/icon-512.png": "50c1b68630024879", "./icons/apple-touch-icon.png": "248938c3600e1608"};
 /* GitHub's servers can hand out old files for some minutes after a release, so every file is checked. If one is still old, installing fails and is tried again later */
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {

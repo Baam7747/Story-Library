@@ -675,7 +675,7 @@ async function narrate(cont = false, extra = '') {
 function applyStatus(nm, status, idx) {
   const keep = {}; for (const k of STATUS_KEEP) if (status[k] !== undefined) keep[k] = status[k];
   P.p.status = { ...(P.p.status || {}), ...keep };
-  const d = applyChanges(status, idx);
+  const d = applyChanges({ ...status, rel: mealForAll(status.rel || status.relationships, nm.text, P.p.status.present, idx) }, idx);
   if (d) nm.d = d;
   const extra = {}; for (const k of Object.keys(status)) if (!STATUS_KEEP.includes(k) && !['phone', 'rel', 'relationships', 'stats', 'skills', 'items'].includes(k)) extra[k] = status[k];
   if (Object.keys(extra).length) nm.x = extra;   // story-specific STATUS fields
