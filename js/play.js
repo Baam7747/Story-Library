@@ -363,21 +363,38 @@ function knowsLine(c) {
   if (!a) return `Has not met ${me} yet.`;
   return `Already knows ${me}${a.n ? (a.name ? ' by name' : ' by sight, but not by name') : ''}: recognizes him at once and treats him as someone they've dealt with, never as a stranger.`;
 }
+/* a character's role with her current tier: roles are written once ("Knight Dept. · Expert Mid"), tiers rise during play */
+function roleNow(p, c) {
+  let role = c.role || '';
+  for (const d of P.story?.statDefs || []) {
+    const now = p?.sheets?.[c.id]?.stats?.[d.id], was = c.sheet?.stats?.[d.id];
+    if (!now || !isLadder(d) || statEff({ stats: { [d.id]: now } }, d) === statEff({ stats: { [d.id]: was || {} } }, d)) continue;
+    const a = was ? lvName({ stats: { [d.id]: was } }, d) : '', b = lvName({ stats: { [d.id]: now } }, d); if (!b) continue;
+    role = a && role.includes(a) ? role.replace(a, b) : `${role}${role ? ' · ' : ''}${b}`;
+  }
+  return role;
+}
+/* her tiers and grades right now, for stories that have them */
+function strengthNow(p, c) {
+  const sh = p?.sheets?.[c.id] || c.sheet; if (!sh?.stats) return '';
+  return (P.story?.statDefs || []).filter((d) => sh.stats[d.id] && (d.graded || isLadder(d))).map((d) => `${d.name} ${statShow(sh, d)}`).join(', ');
+}
 /* one line for each character who isn't in the scene. The ones who know the player carry enough to walk in and pick up where they left off */
 function rosterLine(p, c) {
-  const head = `${c.name} (id: ${c.id})${c.role ? ' · ' + c.role : ''}`;
+  const role = roleNow(p, c), head = `${c.name} (id: ${c.id})${role ? ' · ' + role : ''}`;
   if (!castMet(p, c)) return head + ' · not met yet';
   const me = persona()?.name?.split(' ')[0] || 'the player', a = acquaintance(p, c), r = p.rels?.[c.id];
-  return `${head}${c.appearance ? ' · ' + clipAt(c.appearance.split(/[;(]/)[0], 60) : ''}${r ? ` · relationship ${r.value}${r.blurb ? ' ' + r.blurb : ''}` : ''} · KNOWS ${me.toUpperCase()}${a.n && !a.name ? ' (not his name)' : ''}${a.last ? `; last memory: "${clipAt(a.last, 150)}"` : ''}`;
+  return `${head}${c.appearance ? ' · ' + clipAt(c.appearance.split(/[;(]/)[0], 60) : ''}${r ? ` · relationship ${r.value}${r.blurb ? ' ' + r.blurb : ''}` : ''}${r && r.value >= 25 && strengthNow(p, c) ? ` · now ${strengthNow(p, c)}` : ''} · KNOWS ${me.toUpperCase()}${a.n && !a.name ? ' (not his name)' : ''}${a.last ? `; last memory: "${clipAt(a.last, 150)}"` : ''}`;
 }
 function castBlock(c, recent = '') {
   const moods = Object.keys(c.portraits || {});
-  return [`• ${c.name} (id: ${c.id})${c.role ? ' — ' + c.role : ''}`,
+  const role = roleNow(P.p, c), own = sheetHas(P.p.sheets?.[c.id]), str = own ? '' : strengthNow(P.p, c);
+  return [`• ${c.name} (id: ${c.id})${role ? ' — ' + role : ''}`,
     c.appearance && `  Appearance: ${c.appearance}`, c.personality && `  Personality: ${c.personality}`,
     c.speech && `  Speech: ${c.speech}`, c.background && `  Background: ${c.background}`,
     `  ${knowsLine(c)}`,
     `  Relationship with the player: ${relText(c, true)}`,
-    sheetHas(P.p.sheets?.[c.id]) && `  Sheet: ${sheetText(P.p.sheets[c.id]).replace(/\n/g, '\n  ')}`,
+    own && `  Sheet: ${sheetText(P.p.sheets[c.id]).replace(/\n/g, '\n  ')}`, str && `  Strength now: ${str}`,
     c.secret && `  Narrator secret (never reveal directly): ${c.secret}`,
     wikiForChar(P.p, c, recent),
     moods.length ? `  Portrait moods: ${moods.join(', ')}` : `  No portraits.`].filter(Boolean).join('\n');

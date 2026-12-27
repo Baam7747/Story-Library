@@ -43,7 +43,7 @@ async function renderWiki() {
   const cats = [['characters', 'Characters', P.story.cast.length], ['side', 'Side characters', w.side.length], ['places', 'Places', w.places.length], ['timeline', 'Timeline', days.length], ['menu', 'Menu', w.menu.length], ['checks', 'Checks', p.continuity.issues.length + p.continuity.corrections.length], ['ideas', 'Ideas', w.kwSuggest.length]];
   const card = (c) => { const r = p.rels?.[c.id], lv = r ? levelFor(relScale().levels, r.value) : null;
     return `<button class="wkcard" data-wc="${esc(c.id)}">${portraitOf(c, 'neutral') ? `<img src="${esc(imgUrl(portraitOf(c, 'neutral')))}" alt="" loading="lazy">` : `<div class="wkph">${esc(c.name[0])}</div>`}
-      <div class="wkcap"><b>${esc(c.short || c.name)}</b><span>${esc(c.role || '')}</span>${r ? `<i class="wkrel">${r.value}${lv?.name ? ' · ' + esc(lv.name) : ''}</i>` : ''}</div></button>`; };
+      <div class="wkcap"><b>${esc(c.short || c.name)}</b><span>${esc(roleNow(p, c))}</span>${r ? `<i class="wkrel">${r.value}${lv?.name ? ' · ' + esc(lv.name) : ''}</i>` : ''}</div></button>`; };
   let body = '';
   if (WK.cat === 'characters') body = groups.map(([h, l]) => `<h3 class="wkh">${esc(h)}</h3><div class="wkgrid">${l.map(card).join('')}</div>`).join('') || '<p class="muted">No matches.</p>';
   if (WK.cat === 'side') body = side.length ? `<div class="wktable">${side.map((s, i) => `<div class="wkrow"><div class="wkk">${esc(s.name)}</div><div class="wkv">${esc(s.desc || '—')}</div><button class="xbtn" data-wx="side" data-i="${w.side.indexOf(s)}" aria-label="Remove">✕</button></div>`).join('')}</div>` : '<p class="muted">Named people outside the main cast appear here as the archivist meets them.</p>';
@@ -104,7 +104,7 @@ async function renderWikiChar(cid) {
   const bgParts = String(c.background || '').split(' · ').map((x) => x.trim()).filter(Boolean);
   const born = bgParts.find((x) => /^Born /i.test(x));
   let aff = false;
-  const facts = [['Role', c.role], ...bgParts.filter((x) => x !== born).map((x) => {
+  const facts = [['Role', roleNow(p, c)], ...bgParts.filter((x) => x !== born).map((x) => {
     if (/\b[A-Z]{1,2}-rank\b|\brank\b/i.test(x) && x.length < 24) return ['Rank', x];
     if (!aff) { aff = true; return ['Affiliation', x]; }
     return ['Ability', x];
