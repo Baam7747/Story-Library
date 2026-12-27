@@ -195,6 +195,7 @@ const RUN = {
   async archivist(p) {
     const from = (p.lastArchivist || 0), to = total() - 1;
     if (to < from) return;
+    const act = actAsk(p);
     const r = await jj(p, 'archivist', `You are the silent archivist for ${storyLine(p)}. Read the NEW TURNS and return only concrete facts newly established in them. Never repeat what the CURRENT WIKI already has. Never invent.
 Cast ids: ${castIds()}
 Return JSON:
@@ -204,15 +205,15 @@ Return JSON:
  "events":["one line per notable event, in order"],
  "menu":["food cooked or eaten, and by whom"],
  "memories":[{"who":"cast_id","text":"what they will remember, in first person from their point of view","keys":["2-4 short trigger words"],"importance":1}],
- "goals":{"add":["a concrete goal the player character clearly took on or the story clearly set for them, under 12 words"],"done":["the exact text of an OPEN GOAL that was achieved in these turns"]}}
-side = named people who are NOT in the cast. goals: add only real, specific aims (a match to win, a promise to keep, a mystery to solve), at most 2, never duplicates of OPEN GOALS; done only when clearly achieved. memories only for cast characters who were there; each memory holds only what that character saw, heard or was told in these turns, never what happened in a scene they weren't in; importance 1 minor, 2 notable, 3 life-changing. Use empty arrays when nothing new.
+ "goals":{"add":["a concrete goal the player character clearly took on or the story clearly set for them, under 12 words"],"done":["the exact text of an OPEN GOAL that was achieved in these turns"]}${act ? act.field : ''}}
+${act ? act.rule + '\n' : ''}side = named people who are NOT in the cast. goals: add only real, specific aims (a match to win, a promise to keep, a mystery to solve), at most 2, never duplicates of OPEN GOALS; done only when clearly achieved. memories only for cast characters who were there; each memory holds only what that character saw, heard or was told in these turns, never what happened in a scene they weren't in; importance 1 minor, 2 notable, 3 life-changing. Use empty arrays when nothing new.
 
 CURRENT WIKI:
 ${wikiCompact(p) || '(empty)'}
 
 OPEN GOALS:
 ${goalsText(p) || '(none)'}
-
+${act ? '\n' + act.text + '\n' : ''}
 NEW TURNS:
 ${turnsText(from, to)}`);
     if (!r || typeof r !== 'object') throw new Error('The archivist returned nothing usable.');
@@ -230,6 +231,7 @@ ${turnsText(from, to)}`);
     w.log = w.log.slice(-200); w.menu = w.menu.slice(-100);
     await addMemories(p, r.memories, 'play', to);
     if (r.goals) applyGoalChanges(p, r.goals.add, r.goals.done);
+    if (act) actAnswer(p, r.act);
     p.lastArchivist = to + 1;
   },
   async keywords(p) {

@@ -264,6 +264,7 @@ async function applyStoryEdits(it) {
     for (const k of ['side', 'places']) for (const x of ps.wiki[k] || []) { const y = w[k].find((z) => z.name === x.name); if (y) y.desc = x.desc; else w[k].push({ name: x.name, desc: x.desc }); }
     await putPlay(live);
   }
+  if (pc && ps.act) { const live = P.p && P.p.id === pc.id ? P.p : await PlayStore.meta(pc.id), i = actsOf(live, s).findIndex((b) => b.key === ps.act); if (i >= 0 && !live.act?.key) { live.act = { key: ps.act, by: 'auto', at: live.msgCount || 0, log: [] }; await putPlay(live); } }
   if (pc) {
     const live = P.p && P.p.id === pc.id ? P.p : await PlayStore.meta(pc.id), sh = live && live.sheets && live.sheets.player;
     if (sh) {

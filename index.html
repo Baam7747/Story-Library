@@ -175,6 +175,9 @@ body.playing .feed{gap:26px}
 .rrow{display:flex;gap:12px;align-items:flex-start;background:var(--card2);border-radius:var(--r2);padding:12px 14px;box-shadow:inset 0 0 0 1px var(--line)}
 .rrow .grow{display:grid;gap:6px} .rv{font-weight:900;font-size:18px;color:var(--rose)} .rv .faint{font-size:13px}
 .rbar{height:7px;border-radius:9px;background:var(--bg2);overflow:hidden} .rbar i{display:block;height:100%;background:var(--grad)}
+.plan{display:grid;gap:8px;margin:12px 0} .planact{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 14px;text-align:left;border-radius:14px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--muted);font:inherit;font-weight:700}
+.planact .dot{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-size:11px;line-height:1} .planact.on{color:var(--text,#fff);border-color:rgba(244,114,182,.6);background:rgba(244,114,182,.12)} .planact.done{opacity:.75}
+.planrow{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)}
 .rlog summary{cursor:pointer} .rlog div{margin:4px 0} .hrow{position:relative;padding-right:28px} .neg{color:var(--bad)} .posv{color:var(--good)}
 .small{font-size:14px} details.rest summary{cursor:pointer;padding:6px 2px;font-weight:800}
 .mbody .sh{display:flex;gap:8px;align-items:center;color:var(--rose);font-weight:900;margin:16px 0 8px} .mbody .sh svg{width:18px;height:18px}
@@ -549,6 +552,7 @@ div.field .hint{display:block;margin:6px 0 14px}.mpick{margin-top:6px;justify-co
 <script src="js/editor.js"></script>
 <script src="js/play.js"></script>
 <script src="js/progress.js"></script>
+<script src="js/plan.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/memory.js"></script>
 <script src="js/wiki.js"></script>

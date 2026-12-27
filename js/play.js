@@ -154,6 +154,7 @@ async function openPlayInner(id) {
   route = 'play'; setNav('library'); render();
   try { const { spot } = splitCast(''); Promise.all(spot.map((c) => bankOf(p, c.id))).catch(() => null); } catch (_) {}
   ensureIndex(p).catch((e) => Diag.error('index.backfill', e));
+  loadScenes(p, P.base).catch((e) => Diag.error('scenes.load', e));
 }
 async function startPlay(story, openingId) {
   const o = story.openings.find((x) => x.id === openingId) || story.openings[0];
@@ -453,7 +454,7 @@ function spotlightBlock(p) {
     if (fresh.length < 3) { sp.tried = []; fresh = unmet; }
     // likeliest first: tied to where the player is now, or named early in the story's direction; rulers and dark lords last
     const loc = String((p.status || {}).location || '').toLowerCase().split(/[^a-z']+/).filter((w) => w.length > 3);
-    const dir = String(P.story.direction || '').slice(0, 900).toLowerCase();
+    const ia = actIndex(p), dir = String(ia >= 0 ? actsOf(p)[ia].text : P.story.direction || '').slice(0, ia >= 0 ? 6000 : 900).toLowerCase();   // people named in the current act come first
     const score = (c) => { const txt = [c.role, c.background, c.short].join(' ').toLowerCase(); let v = 0;
       if (loc.some((w) => txt.includes(w))) v += 3;
       if (dir.includes(c.name.split(' ')[0].toLowerCase())) v += 2;
@@ -494,7 +495,9 @@ function buildPrompt(history, cont, extra, ooc) {
     /* kept out of the cached part, so adding one doesn't make the whole prompt full price again */
     ['Notes from the player (said out of character; true and in force from now on, over the plot, guideline and direction where they differ; never quote them)', (p.canon || []).filter((c) => c.ooc).map((c) => '- ' + c.text).join('\n')],
     [`${me?.name || 'The player character'}'s goals (open; push one forward when the scene allows, never force or resolve one off-screen)`, goalsText(p)],
-    ['Direction (narrator only, never shown)', s.direction],
+    ['Direction (narrator only, never shown)', directionNow(p)],
+    ['Growth check (narrator only; never mention it or its numbers)', ooc ? '' : growthText(p)],
+    ['Old scenes that may matter (word for word from earlier in the story; they already happened. Use their details if the player means them, ignore them if not; only those who were there know them)', oldScenesText(ooc || input)],
     ['User note from the player (standing instructions: follow them in every reply; they win over the guideline, plot, direction and default style where they differ; never mention or quote them)', p.settings.noteOn === false ? '' : p.settings.standingRule],
     ['Guidance from the player for this reply', p.settings.guidance],
     ['The player asked, out of character, for this in the next scene (make it happen; never quote it)', nextWishes()],
@@ -1058,6 +1061,7 @@ async function playMenu() {
     <button class="btn block" data-m="rel">${ICON.heart} Relationships</button>
     <button class="btn block" data-m="sheet">${ICON.user} My sheet</button>
     <button class="btn block" data-m="goals">✓ Goals${openGoals(P.p).length ? ` (${openGoals(P.p).length})` : ''}</button>
+    ${hasPlan(P.p) ? `<button class="btn block full" data-m="plan">${ICON.book} Story plan${esc(planLabel(P.p))}</button>` : ''}
     <button class="btn block full" data-m="note">${ICON.edit} User note${(P.p.settings.standingRule || '').trim() ? (P.p.settings.noteOn === false ? ' · off' : ' · on') : ''}</button>
     <h4>Memory</h4>
     <button class="btn block" data-m="mem">${ICON.brain} Memory</button>
@@ -1081,6 +1085,7 @@ async function playMenu() {
     if (m === 'canon') openCanon();
     if (m === 'note') openUserNote();
     if (m === 'goals') openGoals_();
+    if (m === 'plan') openPlan();
     if (m === 'mem') openMemory();
     if (m === 'wiki') openWiki();
     if (m === 'rel') openRelPanel();

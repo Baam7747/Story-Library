@@ -121,7 +121,7 @@ function tabStory(s) {
     ${field(s, 'Plot', 'plot', { kind: 'area', rows: 9, hint: 'The what: the world, the premise, who the player is, the key relationships and what people want from each other.' })}
     ${field(s, 'Guideline', 'guideline', { kind: 'area', rows: 9, hint: 'The how: narrator voice, pacing, point of view, romance rules and hard "never do" lines.' })}
     ${field(s, 'Reminder', 'reminder', { kind: 'area', rows: 2, hint: 'One or two sentences sent closest to every reply: the feeling this story must deliver.' })}
-    ${field(s, 'Direction (hidden plan)', 'direction', { kind: 'area', rows: 6, hint: 'Optional long-term plan. The narrator follows it but never reveals it.' })}
+    ${field(s, 'Direction (hidden plan)', 'direction', { kind: 'area', rows: 6, hint: 'Optional long-term plan. The narrator follows it but never reveals it. Start parts with "Act 1 · …", "Act 2 · …" and it only sees the current one.' })}
   </div>
   <div class="card form">
     <div class="sh">${ICON.doc} Style samples <span class="faint">${s.styleSamples.length}/3</span></div>

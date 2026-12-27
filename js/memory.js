@@ -50,7 +50,7 @@ function assemble(cont, extra, ooc) {
 const sizeOf = (pr) => pr.turns.reduce((a, t) => a + t.content.length, 0) + (pr.system || '').length;
 /* a model with little room: leave out the least important parts one by one until about 3,000 tokens of recent story fit, then send as many recent messages as there is room for.
    Only this request is shortened; the saved story, its summaries and the "context is full" meter are untouched */
-const SHED = ['Style samples', 'Earlier arcs', 'Location pictures', 'Unmet cast', 'Story so far', 'Story log', 'Keyword Book', 'Recent chapters', 'Cast off-screen'];
+const SHED = ['Style samples', 'Old scenes', 'Earlier arcs', 'Location pictures', 'Unmet cast', 'Story so far', 'Story log', 'Keyword Book', 'Recent chapters', 'Cast off-screen'];
 function squeeze(full, max, cont, extra, ooc) {
   try {
     P.skip = [];
@@ -63,6 +63,7 @@ function squeeze(full, max, cont, extra, ooc) {
 }
 function assembleFull(cont, extra, ooc) {
   const p = P.p;
+  P.rawFrom = 0;
   const fixed = buildPrompt([], cont, extra, ooc);
   const fixedChars = fixed.turns.reduce((a, t) => a + t.content.length, 0) + (fixed.system || '').length
     - ((fixed.sections || []).find(([h]) => h.startsWith('Keyword Book (background'))?.[1].length || 0);   // the cached Keyword Book doesn't eat into the room for story
@@ -76,6 +77,7 @@ function assembleFull(cont, extra, ooc) {
     if (left - len < 0 && out.length >= 6) break;
     out.unshift(raw[i]); left -= len;
   }
+  P.rawFrom = out.length ? P.base + P.msgs.indexOf(out[0]) : 0;   // anything older is no longer in the prompt word for word
   const pr = buildPrompt(out, cont, extra, ooc);
   pr.trimmed = raw.length - out.length;
   pr.usage = (fixedChars + rawChars) / (limitOf(p) * 4);

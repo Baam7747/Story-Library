@@ -26,6 +26,12 @@ When asked to build a story:
 7. **Never make up story facts.** Check every name, date, rule, number, relationship and event against the notes and the wiki, not against memory of an earlier chat. Anything in neither goes in `added`, which the app shows the owner before he adds the story. If the notes can't be opened, say so and stop.
 8. Check it with `normalizeStory()` before pushing. Commit only `built/` and `questions.json` files to `main`. The app also pushes there and sometimes rewrites history, so fetch right before pushing, never force-push, and start again from a fresh clone if the push is refused.
 
+### Story plan (`js/plan.js`)
+
+- Write a `direction` as blocks separated by empty lines. Blocks headed `Act 1 · …`, `Act 2 · …` are sent one at a time; every other block is sent always, so keep later events out of those. `RIGHT NOW · …` is the first act of a copied playthrough and `The opening stretch` that of a new one. Bullets of an act must follow each other without a plain paragraph after an empty line.
+- `story.pace` (optional) = `{start, steps: [{day, name, stats: {id: grade}, tier, needs}], path: {ladderId: offset}, close, gap, other}`: minimum grades by story day (`D+N`), and how to compare tiers across paths to spot companions falling behind.
+- A card's `playSheet: {key, act: "now"}` sets the current act of a copied playthrough if none is set yet.
+
 ### Copying a playthrough from OOC
 
 When asked to bring in what he has played on OOC, read the episode in Claude in Chrome (read only: never send a message or save a panel there). Then commit `built/<name>.json` as `{"kind":"queue","v":1,"items":[...]}`; the app shows each item as an Apply / Dismiss card.
