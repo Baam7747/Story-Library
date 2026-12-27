@@ -40,7 +40,7 @@ ${PURPOSE}
 - If a small addition is unavoidable, list it under "added" in the built file. The app shows that list to the user before he adds the story.
 - If you can't open these notes, say so and stop. Don't build from memory.
 
-Full steps and file formats: CLAUDE.md in Baam7747/Story-Library. Never open the save/ folder: it holds his saves and API keys.
+Full steps and file formats: CLAUDE.md in Baam7747/Story-Library. The save/ folder is read only: never change it, and never print the API keys in it.
 `;
 /* how: where to get it · need: what a complete answer covers · ask: the question to paste into OOC · more: deeper follow-ups · must: Claude can't build well without it */
 const NOTE_PARTS = [
