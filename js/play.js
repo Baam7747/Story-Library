@@ -816,12 +816,11 @@ function openStatPanel(focus) {
   const cards = order.map((d, i) => {
     const v = statEff(sh, d), b = levelBand(d, v), col = BAR_COLORS[i % BAR_COLORS.length];
     const mn = (d.min ?? 0) < 0 && v >= 0 ? 0 : (d.min ?? 0), open = maxOf(d) === Infinity, cur = d.pool ? poolCur(sh, d) : v;
-    const named = d.graded || isLadder(d);
     const pct = d.graded ? Number(sh.stats[d.id]?.pts) || 0 : d.pool ? clamp(Math.round(100 * cur / Math.max(1, v)), 0, 100) : open ? 0 : clamp(Math.round(100 * (v - mn) / Math.max(1, maxOf(d) - mn)), 0, 100);
     return `<div class="spc" id="spc-${esc(d.id)}" style="--c:${col}"><div class="row"><span class="si">${esc(d.icon || d.name.charAt(0))}</span><b class="grow">${esc(d.name)}</b><span class="faint small">${d.graded ? esc(statShow(sh, d)) : isLadder(d) ? `${esc(b.cur?.name || v)} / ${esc(b.ls[b.ls.length - 1].name)}` : `${d.pool ? `${cur} / ${v}` : open || (d.max ?? 100) >= 10000 ? v.toLocaleString('en-US') : `${v} / ${d.max ?? 100}`}${d.unit ? ' ' + esc(d.unit) : ''}`}</span></div>
       ${open && !d.pool ? '' : `<div class="st big"><i style="width:${Math.max(2, pct)}%"></i></div>`}
       ${b.ls.length ? `<details class="lvd"><summary><span class="dot"></span><span class="grow">${esc(b.cur?.name || '—')}</span><span class="chev">⌄</span></summary>
-        <div class="lvls">${b.ls.map((l, k) => `<div class="lv${l === b.cur ? ' on' : ''}"><span class="dot"></span><span class="grow">${esc(l.name)}</span><span class="faint small">${named ? '' : k === 0 ? (b.ls[1] ? 'below ' + b.ls[1].at : '') : (l.at ?? 0) + '+'}</span></div>`).join('')}</div>
+        <div class="lvls">${levelRows(sh, d)}</div>
         ${d.desc ? `<p class="lvdesc">${esc(d.desc)}</p>` : ''}</details>` : (d.desc ? `<p class="faint small" style="margin:8px 0 0">${esc(d.desc)}</p>` : '')}</div>`;
   }).join('');
   const w = sheetModal('Stats', `<div class="spanel">${cards}${hasMoney() ? `<div class="spc" style="--c:#fcd34d"><div class="row"><span class="si">💰</span><b class="grow">${esc(P.story.currency.name || 'Money')}</b><span class="small">${esc(fmtMoney(sh.money))}</span></div></div>` : ''}</div>

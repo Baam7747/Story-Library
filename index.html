@@ -490,6 +490,11 @@ body.playing .tbl .tr{border-color:#2e2e33}
 .lvd .chev{color:#8b8b93;font-size:18px;line-height:1;transition:transform .2s} .lvd[open] .chev{transform:rotate(180deg)}
 .lvd .lvls{margin:0;padding:0 10px 8px}
 .lvd .lvdesc{margin:0 14px 14px;padding-top:12px;border-top:1px solid #2c2c31;font-size:14px;line-height:1.55;color:#9c9ba4}
+.trd summary{list-style:none;cursor:pointer} .trd summary::-webkit-details-marker{display:none}
+.trd .nm{white-space:nowrap} .trd .chev{display:inline-block;margin-left:5px;color:var(--muted);font-style:normal;line-height:1;transition:transform .2s} .trd[open] .chev{transform:rotate(180deg)}
+.trd .lvls{margin:0;padding:2px 12px 12px;--c:#e4f65a}
+.lv small{display:block;white-space:pre-line;margin-top:2px;font-size:13px;font-weight:500;line-height:1.45;color:var(--muted)} .lv:has(small){align-items:flex-start} .lv:has(small) .dot{margin-top:8px}
+.grades{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0} .grades span{min-width:42px;padding:5px 8px;border-radius:9px;background:rgba(255,255,255,.05);color:var(--muted);font-size:13px;font-weight:700;text-align:center} .grades .on{background:#e4f65a;color:#17171a}
 .lvd .lv.on{color:#e4f65a} .lvd .lv.on .dot{background:#e4f65a;box-shadow:none}
 
 .infobox{margin:18px 0 4px;background:#1d1d21;border-radius:14px;padding:12px 16px;box-shadow:inset 0 0 0 1px #2c2c31;font:14px/1.7 Nunito,system-ui,sans-serif;color:#e6e6ea}

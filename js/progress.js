@@ -87,8 +87,19 @@ function sheetText(s) {
     s.items.length && 'Items: ' + s.items.map((k) => `${k.name}${(k.qty ?? 1) !== 1 ? ' ×' + k.qty : ''}${k.desc ? ' (' + k.desc + ')' : ''}`).join('; '),
     ...s.custom.filter((x) => x.text).map((x) => `${x.title || 'Notes'}: ${x.text}`)].filter(Boolean).join('\n');
 }
+/* every level of a stat, in order, for the dropdowns: name, what it needs and gives, and the current one marked */
+function levelRows(s, d) {
+  const ls = (d.levels || []).filter((l) => l && l.name).sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), cur = levelFor(d.levels, statEff(s, d));
+  if (!ls.length) return '';
+  if (d.graded) return `<div class="grades">${ls.map((l) => `<span${l === cur ? ' class="on"' : ''}>${esc(l.name)}</span>`).join('')}</div>`;
+  const named = isLadder(d);
+  return ls.map((l, k) => `<div class="lv${l === cur ? ' on' : ''}"${l === cur ? ' aria-current="true"' : ''}><span class="dot"></span><span class="grow">${esc(l.name)}${l.prompt ? `<small>${esc(l.prompt)}</small>` : ''}</span><span class="faint small">${named ? '' : k === 0 ? (ls[1] ? 'below ' + ls[1].at : '') : (l.at ?? 0) + '+'}</span></div>`).join('');
+}
 function statLevelPrompts(s) {
-  return P.story.statDefs.filter((d) => s.stats[d.id]).map((d) => { const lv = levelFor(d.levels, statEff(s, d)); return lv?.prompt ? `${d.name} (${lv.name || 'level'}): ${lv.prompt}` : ''; }).filter(Boolean).join('\n');
+  return P.story.statDefs.filter((d) => s.stats[d.id]).map((d) => {
+    const lv = levelFor(d.levels, statEff(s, d)), nx = isLadder(d) && (d.levels || []).find((l) => l && l.prompt && Number(l.at) === statEff(s, d) + 1);   // a ladder also tells the narrator what the next step takes
+    return [lv?.prompt && `${d.name} (${lv.name || 'level'}): ${lv.prompt}`, nx && `${d.name}, next step (${nx.name}): ${nx.prompt}`].filter(Boolean).join('\n');
+  }).filter(Boolean).join('\n');
 }
 
 /* ---------- what the narrator is told about changes ---------- */
@@ -383,7 +394,9 @@ function openSheet(who = 'player') {
   const view = () => `
     ${hasMoney() ? `<div class="row money"><span class="grow"><b>${esc(P.story.currency.name || 'Money')}</b></span><span class="pill g">● ${esc(fmtMoney(sh.money))}</span></div>` : ''}
     ${defs.length ? `<div class="tbl ro"><div class="tr th"><span>Stat</span><span>Base</span><span>Mod</span><span>Eff.</span></div>
-      ${defs.map((d) => { const x = sh.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(sh, d)); return `<div class="tr"><span><b>${esc((d.icon ? d.icon + ' ' : '') + d.name)}</b>${lv?.name && !d.graded && !isLadder(d) ? `<div class="faint small">${esc(lv.name)}</div>` : ''}</span><span>${d.graded || isLadder(d) ? '' : esc(x.base ?? d.start ?? 0)}</span><span>${x.mod ? (x.mod > 0 ? '+' : '') + x.mod : '—'}</span><span class="eff">${statShow(sh, d)}</span></div>`; }).join('')}</div>` : ''}
+      ${defs.map((d) => { const x = sh.stats[d.id] || {}; const lv = levelFor(d.levels, statEff(sh, d)), list = levelRows(sh, d);
+        const wide = d.graded || isLadder(d), cells = `<span class="nm"${wide ? ' style="grid-column:span 2"' : ''}><b>${esc((d.icon ? d.icon + ' ' : '') + d.name)}</b>${list ? '<i class="chev" aria-hidden="true">⌄</i>' : ''}${lv?.name && !d.graded && !isLadder(d) ? `<div class="faint small">${esc(lv.name)}</div>` : ''}</span>${wide ? '' : `<span>${esc(x.base ?? d.start ?? 0)}</span>`}<span>${x.mod ? (x.mod > 0 ? '+' : '') + x.mod : '—'}</span><span class="eff">${esc(statShow(sh, d))}</span>`;
+        return list ? `<details class="trd"><summary class="tr">${cells}</summary><div class="lvls">${list}</div></details>` : `<div class="tr">${cells}</div>`; }).join('')}</div>` : ''}
     <div class="sh">${ICON.bolt} Skills</div>${sh.skills.length ? `<div class="list">${sh.skills.map((k) => `<div class="item"><b>${esc(k.name)}</b>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">None yet. The narrator adds skills as they are earned.</p>'}
     <div class="sh">${ICON.bag} Inventory</div>${sh.items.length ? `<div class="list">${sh.items.map((k) => `<div class="item"><div class="row"><b class="grow">${esc(k.name)}</b><span class="pill">×${esc(k.qty ?? 1)}</span></div>${k.desc ? `<div class="muted small">${esc(k.desc)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Empty.</p>'}
     ${sh.custom.filter((x) => x.title || x.text).map((x) => `<div class="sh">${ICON.doc} ${esc(x.title || 'Notes')}</div><p class="pre small">${esc(x.text)}</p>`).join('')}
