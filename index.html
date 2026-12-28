@@ -347,7 +347,7 @@ details.item[open] summary::before{transform:rotate(45deg)}
 .tbl{border-radius:14px;overflow:hidden;background:var(--bg2)}
 .tr{display:grid;grid-template-columns:minmax(0,1fr) 46px 34px 88px;gap:8px;align-items:center;padding:10px 12px;border-top:1px solid var(--line)}
 .tr.th{border:0;color:var(--muted);font-weight:800;font-size:14px;background:rgba(255,255,255,.03)}
-.tr input{padding:8px;text-align:center}
+.tr input{padding:8px;text-align:center} .tr.wd{grid-template-columns:minmax(0,1fr) auto} .tbl.ro .tr.th span:last-child{text-align:right}
 .tr .eff{text-align:right;font-weight:900;font-size:17px;white-space:nowrap}
 .sheet{display:grid;gap:12px}
 .sheet .sh{margin-top:6px}
@@ -522,6 +522,8 @@ body.playing main#view{padding-top:14px}
 html.tall{min-height:100vh;min-height:100lvh}
 html.tall:has(body.playing),html.tall body.playing{height:100vh;height:100lvh}
 html.stuck body.playing main#view>.composer{padding-bottom:6px}
+/* the strip iOS leaves under a short window takes the page's color, so an open sheet seems to reach the bottom */
+html.stuck:has(body.playing .modal.sheet),html.stuck body.playing:has(.modal.sheet){background:#1b1b1e}
 .sbp{padding:0 16px;margin-top:10px} .sbp p{margin-bottom:12px} .sbp ol{margin-bottom:16px} .sbp summary{list-style:none;cursor:pointer;padding:16px 0;gap:10px} .sbp summary::-webkit-details-marker{display:none} .sbp[open]{padding-bottom:16px} .sbp textarea{width:100%;margin-top:12px}
 .sbq{margin-bottom:22px} .sbdot{width:12px;height:12px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line2)} .sbdot.on{background:var(--pink);box-shadow:none}
 .sbask{background:var(--bg2);border-radius:14px;padding:12px 14px;font-size:14px;white-space:pre-wrap;margin-bottom:10px}
