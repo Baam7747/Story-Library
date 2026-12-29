@@ -10,7 +10,7 @@ const Diag = (() => {
     if (steps.length > 200) steps.shift();
   }
   function error(where, e) {
-    const rec = { at: new Date().toISOString(), where, msg: String((e && (e.message || e.reason)) || e).slice(0, 400), stack: e && e.stack ? String(e.stack).slice(0, 800) : '' };
+    const rec = { at: new Date().toISOString(), where, msg: String((e && (e.message || e.reason)) || e).slice(0, 400) + (e && e.detail ? ' ' + String(e.detail).slice(0, 200) : ''), stack: e && e.stack ? String(e.stack).slice(0, 800) : '' };
     errors.unshift(rec); if (errors.length > 30) errors.pop();
     log('error', { where, msg: rec.msg });
     persist();

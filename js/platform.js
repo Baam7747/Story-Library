@@ -221,8 +221,37 @@ const PLATFORM = (() => {
       const a = t.indexOf(o), b = t.lastIndexOf(cl);
       if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }
     }
+    const i = t.search(/[{[]/);
+    if (i >= 0) { try { return JSON.parse(repairJson(t.slice(i))); } catch (_) {} }
     return undefined;
   }
+  /* mends what models get wrong most: quotation marks inside a text that aren't escaped, real line breaks inside a text, commas before a closing bracket */
+  function repairJson(s) {
+    let out = '', inStr = false; const open = [];
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (!inStr) {
+        if (ch === '"') { inStr = true; out += ch; continue; }
+        if (ch === '{' || ch === '[') open.push(ch);
+        if (ch === '}' || ch === ']') { out = out.replace(/,\s*$/, ''); open.pop(); out += ch; if (!open.length) return out; continue; }
+        out += ch; continue;
+      }
+      if (ch === '\\') { const n = s[i + 1]; if (n && '"\\/bfnrtu'.includes(n)) { out += ch + n; i++; } else out += '\\\\'; continue; }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') continue;
+      if (ch === '\t') { out += '\\t'; continue; }
+      if (ch === '"') {
+        const rest = s.slice(i + 1), top = open[open.length - 1];
+        const ends = /^\s*$/.test(rest) || /^\s*:/.test(rest) || (top === '{' ? /^\s*(?:,\s*"[\w -]{1,40}"\s*:|,?\s*}\s*(?:[,\]}]|$|`))/.test(rest) : /^\s*(?:,\s*(?:["{[\]]|-?\d|true\b|false\b|null\b)|]\s*(?:[,\]}]|$|`))/.test(rest));
+        if (ends) { inStr = false; out += ch; } else out += '\\"';
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+  /* for the error log: how the unreadable answer looked at its end */
+  const rawNote = (text, reason) => `[${reason || 'no reason'}, ${String(text || '').length} characters${text ? ', ends: ' + String(text).slice(-60).replace(/\s+/g, ' ') : ''}]`;
   sample.json = async (input, opts = {}) => {
     const model = pickModel(opts);
     if (PROVIDERS.split(model)) {
@@ -231,7 +260,7 @@ const PLATFORM = (() => {
       if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, res.usage), null, res.usage);
       const parsed = parseJsonLoose(res.text); if (parsed !== undefined) return parsed;
       if (!opts._retried) return sample.json(input, { ...opts, _retried: true });
-      throw err('bad_json', res.truncated ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.');
+      throw err('bad_json', res.truncated ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.', { detail: rawNote(res.text, res.stop_reason) });
     }
     if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     let r;
@@ -260,7 +289,7 @@ const PLATFORM = (() => {
     if (parsed !== undefined) return parsed;
     /* cut off or malformed: try once more with the most room */
     if (!opts._retried) return sample.json(input, { ...opts, _retried: true, maxTokens: 65536 });
-    throw err('bad_json', reason === 'MAX_TOKENS' ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.');
+    throw err('bad_json', reason === 'MAX_TOKENS' ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.', { detail: rawNote(text, reason) });
   };
   let lastUsage = null, bgUsd = 0;   // bgUsd: background requests since the app opened
   /* rough cost estimate, US$ per million tokens (input, output); thinking counts as output.
