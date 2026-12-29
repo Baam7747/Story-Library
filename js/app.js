@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.12.5';
+const APP_VERSION = '1.12.6';
 const view = () => $('#view');
 let route = 'library';
 
@@ -216,7 +216,7 @@ function storySet() {
   const c = PLATFORM.cfg();
   return `<div class="sec-h">${ICON.book} Writing</div>
   <div class="card glow">
-    <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">Gemini only: how readily it blocks a reply. The story's own rules (fade to black, adults only) still apply.</span></label>
+    <label class="field"><span>Safety filter</span><select id="gSafe">${SAFETY_LEVELS.map(([v, l]) => `<option value="${v}" ${c.safety === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="hint">Gemini only: how readily it blocks a reply. The story's own rules still apply.</span></label>
     <label class="field"><span>Narrator thinking</span><select id="gThink">${[['minimal', 'Off (like OOC: fastest, cheapest)'], ['low', 'Light (faster, cheaper)'], ['default', 'Deep (slower, may plan scenes better)']].map(([v, l]) => `<option value="${v}" ${(c.thinking || 'minimal') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">Some models think before they write, and it's billed like output. A few can't turn it off, so they think as little as they allow. Background jobs always use the least.</span></label>
     <p class="faint" style="font-size:14px;margin-bottom:0">Reply length, memory and background jobs are set per playthrough: open one, then ☰ → Settings.</p>
   </div>`;
