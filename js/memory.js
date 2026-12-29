@@ -157,11 +157,11 @@ ${m.saga?.text && !m.saga.stale ? `Current story so far (rewrite it to include t
 /* ---------- running memory work ---------- */
 async function runMemory(p, { force = false } = {}) {
   if (M.busy) return;
-  M.busy = true; M.err = ''; M.prog = 0; M.step = 'Getting ready to summarize'; paintMemPill(); refreshMemPanel();
+  M.busy = true; M.err = ''; M.doing = ''; M.prog = 0; M.step = 'Getting ready to summarize'; paintMemPill(); refreshMemPanel();
   try {
     const todo = eligible(p);
     for (const [k, n] of todo.entries()) {
-      M.step = `Summarizing chapter ${k + 1} of ${todo.length}`; M.prog = k / todo.length; paintMemPill();
+      M.step = `Summarizing chapter ${k + 1} of ${todo.length}`; M.prog = k / todo.length; M.doing = `Summary of chapter ${n + 1} (messages ${n * BLOCK + 1} to ${(n + 1) * BLOCK})`; paintMemPill();
       const r = await summarizeChapter(p, n);
       const m = memOf(pOf(p));
       if (!m.chapters.some((c) => c.n === n)) m.chapters.push({ id: uid('ch'), n, from: n * BLOCK, to: n * BLOCK + BLOCK - 1, ...r, enabled: true, stale: false, at: Date.now() });
@@ -171,7 +171,7 @@ async function runMemory(p, { force = false } = {}) {
     await makeArcs(pOf(p));
     await foldSaga(pOf(p), force);
   } catch (e) {
-    M.err = e?.code ? sampleMsg(e) : (e.message || String(e)); Diag.error('memory', e);
+    M.err = e?.code ? sampleMsg(e) : (e.message || String(e)); Diag.error('memory', e, { what: M.doing || M.step, next: 'Nothing is lost: your messages and earlier summaries are kept, and it tries again after a later reply or when you tap Try again.' });
   }
   M.busy = false; M.step = '';
   if (P.p && P.p.id === p.id) { try { assemble(); } catch (_) {} renderFeed(false); }
@@ -188,7 +188,7 @@ async function makeArcs(p) {
     const free = m.chapters.filter((c) => c.text && !inArc.has(c.id)).sort((a, b) => a.n - b.n);
     if (free.length < size) return;
     const chs = free.slice(0, size), n = m.arcs.length;
-    M.step = `Writing arc ${made + 1} of ${totalArcs}`; M.prog = made / Math.max(1, totalArcs); made++; paintMemPill();
+    M.step = `Writing arc ${made + 1} of ${totalArcs}`; M.prog = made / Math.max(1, totalArcs); made++; M.doing = `Summary of arc ${n + 1} (chapters ${chs[0].n + 1} to ${chs[chs.length - 1].n + 1})`; paintMemPill();
     const r = await summarizeArc(p, chs, n);
     const live = memOf(pOf(p));
     live.arcs.push({ id: uid('arc'), n, chapters: chs.map((c) => c.id), from: chs[0].from, to: chs[chs.length - 1].to, ...r, enabled: true, stale: false, at: Date.now() });
@@ -202,7 +202,7 @@ async function foldSaga(p, force) {
   if (!toFold.length) return;
   const have = new Set(m.saga?.arcs || []);
   if (!force && !m.saga?.stale && toFold.every((a) => have.has(a.id))) return;
-  M.step = 'Updating the story so far'; M.prog = null; paintMemPill();
+  M.step = M.doing = 'Updating the story so far'; M.prog = null; paintMemPill();
   const fresh = m.saga?.text && !m.saga.stale && !force ? toFold.filter((a) => !have.has(a.id)) : toFold;
   const text = await summarizeSaga(p, fresh);
   memOf(pOf(p)).saga = { text, arcs: toFold.map((a) => a.id), at: Date.now(), enabled: m.saga?.enabled !== false, stale: false };

@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- app shell ---------- */
-const APP_VERSION = '1.12.4';
+const APP_VERSION = '1.12.5';
 const view = () => $('#view');
 let route = 'library';
 
@@ -199,8 +199,10 @@ async function renderSettings() {
   <div class="card"><div class="log">${esc((boot?.steps || Diag.steps).map((s) => `${String(s.t).padStart(5)} ms  ${s.step}${s.info ? '  ' + JSON.stringify(s.info) : ''}`).join('\n'))}</div></div>
 
   <div class="sec-h" style="margin-top:26px">${ICON.pulse} Error log</div>
-  <div class="card">${Diag.errors.length ? `<div class="log">${esc(Diag.errors.map((e) => `${e.at}  [${e.where}] ${e.msg}`).join('\n'))}</div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>
+  <div class="card">${Diag.errors.length ? `<div class="log" style="white-space:pre-wrap">${esc(Diag.text())}</div><div class="row end" style="margin-top:12px"><button class="btn" id="errClear">Clear</button><button class="btn primary" id="errCopy">${ICON.copy} Copy</button></div>` : '<p class="muted" style="margin:0">No errors recorded.</p>'}</div>
   </details></section>`;
+  if ($('#errCopy')) $('#errCopy').onclick = async () => { try { await navigator.clipboard.writeText(Diag.text()); toast('Error log copied'); } catch (_) { toast('Copy is blocked here. Select the text instead.'); } };
+  if ($('#errClear')) $('#errClear').onclick = async () => { await Diag.clear(); toast('Error log cleared'); renderSettings(); };
   const showTab = (k) => { $$('[data-set]').forEach((x) => { x.hidden = x.dataset.set !== k; }); $$('[data-st]').forEach((b) => b.setAttribute('aria-selected', b.dataset.st === k)); };
   showTab(tab);
   $$('[data-st]').forEach((b) => { b.onclick = () => { setTab = b.dataset.st; showTab(setTab); window.scrollTo(0, 0); }; });

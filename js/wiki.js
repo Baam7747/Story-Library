@@ -156,8 +156,9 @@ async function pump() {
       st.fails = 0; st.last = Date.now(); st.err = '';
     } catch (e) {
       st.fails = (st.fails || 0) + 1; st.err = e?.code ? sampleMsg(e) : String(e?.message || e).slice(0, 160);
-      Diag.error('job.' + job, e);
-      if (st.fails >= 3 || e?.reason === 'usage_limit' || e?.code === 'free_daily') { pOf(p).settings.jobsOff[job] = true; st.autoPaused = true; toast(`${JOBS[job].label} paused after repeated errors. Turn it back on in Playthrough settings.`, 6000); }
+      const stop = st.fails >= 3 || e?.reason === 'usage_limit' || e?.code === 'free_daily';
+      Diag.error('job.' + job, e, { what: JOBS[job].label, next: stop ? 'This job is now paused. Turn it back on in Playthrough settings.' : `Your story is not affected. It runs again after a later reply (failed ${st.fails} of 3 times before it pauses).` });
+      if (stop) { pOf(p).settings.jobsOff[job] = true; st.autoPaused = true; toast(`${JOBS[job].label} paused after repeated errors. Turn it back on in Playthrough settings.`, 6000); }
     }
     try { await putPlay(pOf(p)); } catch (e) { Diag.error('job.save', e); }
   }

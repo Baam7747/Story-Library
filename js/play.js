@@ -654,7 +654,7 @@ async function narrate(cont = false, extra = '') {
     if (usedGuidance && P.p.settings.guidance === usedGuidance) P.p.settings.guidance = '';
   } catch (e) {
     if (e && e.code === 'cancelled') { nm.text = narrProse(e.text || nm.raw || nm.text, false); }
-    else { Diag.error('narrate', e); nm.text = narrProse(e?.text || nm.raw || nm.text, false); nm.err = sampleMsg(e); }
+    else { Diag.error('narrate', e, { what: 'Writing the next reply', next: 'Tap Retry on that reply.' }); nm.text = narrProse(e?.text || nm.raw || nm.text, false); nm.err = sampleMsg(e); }
     delete nm.raw;
     nm.partial = true;
     if (!nm.text.trim() && e?.code !== 'cancelled') { /* keep an empty, retryable placeholder */ }
@@ -669,8 +669,8 @@ async function narrate(cont = false, extra = '') {
   renderFeed(false);   // stay where the player is reading
   afterReply();
   if (!nm.partial && nm.text) afterReplyJobs(prevDate).catch((e) => Diag.error('jobs', e));
-  if (!nm.partial && nm.text && nm.noStatus) fillStatus(nm).catch((e) => Diag.error('status', e));
-  if (!nm.partial && nm.text && !(nm.choices || []).length && !nm._chTried) { nm._chTried = true; fillChoices(nm).catch((e) => Diag.error('choices', e)); }
+  if (!nm.partial && nm.text && nm.noStatus) fillStatus(nm).catch((e) => Diag.error('status', e, { what: 'Reading scores and changes from the last reply', next: 'The reply is kept, but its score changes may be missing.' }));
+  if (!nm.partial && nm.text && !(nm.choices || []).length && !nm._chTried) { nm._chTried = true; fillChoices(nm).catch((e) => Diag.error('choices', e, { what: 'Suggesting three replies', next: 'Only the suggestions are missing. You can type your own.' })); }
 }
 function applyStatus(nm, status, idx) {
   const keep = {}; for (const k of STATUS_KEEP) if (status[k] !== undefined) keep[k] = status[k];

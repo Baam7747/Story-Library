@@ -32,6 +32,7 @@ const PROVIDERS = (() => {
     : { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(p === 'openrouter' ? { 'X-Title': 'Story Library' } : {}) });
 
   async function httpError(r, p) {
+    const err = (code, message, extra) => Object.assign(new Error(message || code), { code, http: r.status }, extra || {});
     let j = null; try { j = await r.json(); } catch (_) {}
     const who = LIST[p].name, x = (j && j.error) || j || {};
     const msg = [x.message || (typeof x === 'string' ? x : '') || r.statusText || 'HTTP ' + r.status, x.metadata && typeof x.metadata.raw === 'string' ? x.metadata.raw : ''].filter(Boolean).join(' · ').slice(0, 400);

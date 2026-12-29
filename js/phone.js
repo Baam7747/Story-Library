@@ -144,7 +144,7 @@ async function answerText(cid) {
       if (lastMe()?.at === asked.at) break;   // he wrote more in the meantime: answer that too
     }
   } catch (e) {
-    Diag.error('phone', e); const m = lastMe(); if (m) m.err = sampleMsg(e).replace(/,? ?(then )?Tap Retry\.?/i, '');
+    Diag.error('phone', e, { what: `Text answer from ${c.name}`, next: 'Tap Try again under your message.' }); const m = lastMe(); if (m) m.err = sampleMsg(e).replace(/,? ?(then )?Tap Retry\.?/i, '');
   }
   Phone.wait.delete(key);
   await putPlay(pOf(p0)).catch((e) => Diag.error('phone.save', e));

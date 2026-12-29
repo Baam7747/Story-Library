@@ -136,6 +136,7 @@ const PLATFORM = (() => {
   }
   async function httpError(r) {
     let j = null; try { j = await r.json(); } catch (_) {}
+    const err = (code, message, extra) => Object.assign(new Error(message || code), { code, http: r.status }, extra || {});
     const msg = (j && j.error && j.error.message) || r.statusText || ('HTTP ' + r.status);
     if (r.status === 400 && /api key/i.test(msg)) return err('bad_key', msg);
     if (r.status === 401 || r.status === 403) return err('bad_key', msg);
@@ -156,7 +157,8 @@ const PLATFORM = (() => {
   const noMinimal = new Set();
   get('kv', 'noMinimal').then((v) => (v || []).forEach((m) => noMinimal.add(m))).catch(() => {});
   function rememberNoMinimal(m) { if (noMinimal.has(m)) return; noMinimal.add(m); put('kv', 'noMinimal', [...noMinimal]).catch(() => {}); }
-  async function sample(input, opts = {}) {
+  function sample(input, opts = {}) { return tagged(sampleCall)(input, opts); }
+  async function sampleCall(input, opts = {}) {
     const model = pickModel(opts);
     if (PROVIDERS.split(model)) {
       const res = await PROVIDERS.call(model, input, { ...opts, session: (typeof P !== 'undefined' && P.p && P.p.id) || '' }, false);
@@ -250,17 +252,45 @@ const PLATFORM = (() => {
     }
     return out;
   }
-  /* for the error log: how the unreadable answer looked at its end */
-  const rawNote = (text, reason) => `[${reason || 'no reason'}, ${String(text || '').length} characters${text ? ', ends: ' + String(text).slice(-60).replace(/\s+/g, ' ') : ''}]`;
-  sample.json = async (input, opts = {}) => {
+  /* where a JSON text stops making sense: the position of the first character that doesn't fit, or -1. (Safari's own message has no position.) */
+  function jsonBreak(s) {
+    let i = 0; const bad = () => { throw i; }, ws = () => { while (/\s/.test(s[i] || '')) i++; };
+    const str = () => { i++; for (;;) { const c = s[i]; if (c === undefined || c < ' ') bad(); if (c === '"') { i++; return; } if (c === '\\') { i++; if (!/["\\/bfnrtu]/.test(s[i] || '')) bad(); } i++; } };
+    const val = () => {
+      ws(); const c = s[i];
+      if (c === '"') return str();
+      if (c === '{' || c === '[') {
+        const end = c === '{' ? '}' : ']'; i++; ws(); if (s[i] === end) { i++; return; }
+        for (;;) { if (end === '}') { ws(); if (s[i] !== '"') bad(); str(); ws(); if (s[i] !== ':') bad(); i++; } val(); ws(); if (s[i] === ',') { i++; continue; } if (s[i] === end) { i++; return; } bad(); }
+      }
+      const m = /^(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(s.slice(i, i + 40)); if (!m) bad(); i += m[0].length;
+    };
+    try { val(); ws(); return i < s.length ? i : -1; } catch (x) { if (typeof x === 'number') return x; throw x; }
+  }
+  /* for the error log: what was wrong with an unreadable answer */
+  function rawNote(text, reason) {
+    const t = String(text || '').trim(), one = (x) => x.replace(/\s+/g, ' ');
+    if (!t) return { finish: reason, length: 0, broke: 'The answer was empty.' };
+    const at = jsonBreak(t);
+    return { finish: reason, length: t.length, broke: at < 0 ? '' : at >= t.length ? 'The answer stopped before it was finished. It ends: ' + one(t.slice(-90)) : `Stopped making sense at character ${at + 1}: ${one(t.slice(Math.max(0, at - 60), at))} >>HERE>> ${one(t.slice(at, at + 60))}` };
+  }
+  /* every failed request carries what was asked of which model, for the error log */
+  function tagged(fn) {
+    return async (input, opts = {}) => {
+      const t0 = Date.now();
+      try { return await fn(input, opts); }
+      catch (e) { if (e && typeof e === 'object') e.ai = { job: opts.job || 'reply', model: pickModel(opts), secs: Math.round((Date.now() - t0) / 1000), ...(e.ai || {}) }; throw e; }
+    };
+  }
+  async function jsonCall(input, opts = {}) {
     const model = pickModel(opts);
     if (PROVIDERS.split(model)) {
       const res = await PROVIDERS.call(model, input, opts, true);
       bgUsd += track(model, res.usage) || 0;
       if (typeof Usage !== 'undefined') Usage.add(opts.job || 'other', model, costOf(model, res.usage), null, res.usage);
       const parsed = parseJsonLoose(res.text); if (parsed !== undefined) return parsed;
-      if (!opts._retried) return sample.json(input, { ...opts, _retried: true });
-      throw err('bad_json', res.truncated ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.', { detail: rawNote(res.text, res.stop_reason) });
+      if (!opts._retried) return jsonCall(input, { ...opts, _retried: true });
+      throw err('bad_json', res.truncated ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.', { raw: rawNote(res.text, res.stop_reason), ai: { tries: 2 } });
     }
     if (!cfg.key) throw err('no_key', 'No Gemini API key yet.');
     let r;
@@ -273,9 +303,9 @@ const PLATFORM = (() => {
     } catch (e) { if (e && e.name === 'AbortError') throw err('cancelled', 'Stopped'); throw err('offline', 'Could not reach Gemini.'); }
     if (!r.ok) {
       const e = await httpError(r);
-      if (!noCacheCtl && r.status === 400 && /cache_?control/i.test(e.message || '')) { noCacheCtl = true; return sample.json(input, opts); }
-      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) { rememberNoMinimal(model); return sample.json(input, { ...opts, thinkFallback: true }); }
-      if (!opts.noThinking && /thinking/i.test(e.message || '')) return sample.json(input, { ...opts, noThinking: true });
+      if (!noCacheCtl && r.status === 400 && /cache_?control/i.test(e.message || '')) { noCacheCtl = true; return jsonCall(input, opts); }
+      if (!opts.thinkFallback && /thinking/i.test(e.message || '')) { rememberNoMinimal(model); return jsonCall(input, { ...opts, thinkFallback: true }); }
+      if (!opts.noThinking && /thinking/i.test(e.message || '')) return jsonCall(input, { ...opts, noThinking: true });
       throw e;
     }
     const j = await r.json();
@@ -288,9 +318,10 @@ const PLATFORM = (() => {
     const parsed = parseJsonLoose(text);
     if (parsed !== undefined) return parsed;
     /* cut off or malformed: try once more with the most room */
-    if (!opts._retried) return sample.json(input, { ...opts, _retried: true, maxTokens: 65536 });
-    throw err('bad_json', reason === 'MAX_TOKENS' ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.', { detail: rawNote(text, reason) });
-  };
+    if (!opts._retried) return jsonCall(input, { ...opts, _retried: true, maxTokens: 65536 });
+    throw err('bad_json', reason === 'MAX_TOKENS' ? 'The background model ran out of room before finishing.' : 'The background model returned something that could not be read.', { raw: rawNote(text, reason), ai: { tries: 2 } });
+  }
+  sample.json = tagged(jsonCall);
   let lastUsage = null, bgUsd = 0;   // bgUsd: background requests since the app opened
   /* rough cost estimate, US$ per million tokens (input, output); thinking counts as output.
      Prices change: this is a guide, not a bill. */
